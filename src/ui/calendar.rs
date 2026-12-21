@@ -317,25 +317,13 @@ impl CalendarBuilder {
                     } else {
                         // Handle day hover
                         let old_hovered = hovered_day;
-                        hovered_day = None;
-
-                        if mouse_x >= calendar_x
-                            && mouse_x < calendar_x + grid_width as i32
-                            && mouse_y >= grid_y
-                            && mouse_y < grid_y + (cell_size * 6) as i32
-                        {
-                            let col = (mouse_x - calendar_x) / cell_size as i32;
-                            let row = (mouse_y - grid_y) / cell_size as i32;
-                            let cell_idx = row * 7 + col;
-
-                            let first_day = first_day_of_month(year, month);
-                            let days_in = days_in_month(year, month);
-
-                            let day = cell_idx - first_day as i32 + 1;
-                            if day >= 1 && day <= days_in as i32 {
-                                hovered_day = Some(day as u32);
-                            }
-                        }
+                        hovered_day = day_at(
+                            year,
+                            month,
+                            (mouse_x, mouse_y),
+                            (calendar_x, grid_y),
+                            cell_size,
+                        );
 
                         if old_hovered != hovered_day {
                             needs_redraw = true;
@@ -425,7 +413,13 @@ impl CalendarBuilder {
                         }
                     }
                     // Check day click
-                    else if let Some(day) = hovered_day {
+                    else if let Some(day) = day_at(
+                        year,
+                        month,
+                        (mouse_x, mouse_y),
+                        (calendar_x, grid_y),
+                        cell_size,
+                    ) {
                         selected_day = day;
                         needs_redraw = true;
                     }
@@ -572,6 +566,20 @@ impl CalendarBuilder {
                     }
                 }
                 _ => {}
+            }
+
+            if dropdown == DropdownState::None && hovered_day.is_some() {
+                let fresh = day_at(
+                    year,
+                    month,
+                    (mouse_x, mouse_y),
+                    (calendar_x, grid_y),
+                    cell_size,
+                );
+                if fresh != hovered_day {
+                    hovered_day = fresh;
+                    needs_redraw = true;
+                }
             }
 
             needs_redraw |= ok_button.process_event(&event);
@@ -1177,6 +1185,26 @@ fn days_in_month(year: u32, month: u32) -> u32 {
 }
 
 /// Get the day of week (0=Sunday) for the first day of the month.
+/// The day of `year`/`month` drawn in the grid cell under `point`, for a
+/// grid whose top-left corner is `origin`.
+fn day_at(
+    year: u32,
+    month: u32,
+    (x, y): (i32, i32),
+    (grid_x, grid_y): (i32, i32),
+    cell_size: u32,
+) -> Option<u32> {
+    let size = cell_size as i32;
+    if x < grid_x || x >= grid_x + size * 7 || y < grid_y || y >= grid_y + size * 6 {
+        return None;
+    }
+    let cell = (y - grid_y) / size * 7 + (x - grid_x) / size;
+    let day = cell - first_day_of_month(year, month) as i32 + 1;
+    (1..=days_in_month(year, month) as i32)
+        .contains(&day)
+        .then_some(day as u32)
+}
+
 fn first_day_of_month(year: u32, month: u32) -> u32 {
     // Zeller's congruence (adjusted for Sunday=0)
     let mut y = year as i32;
@@ -1216,8 +1244,8 @@ fn month_name(month: u32) -> &'static str {
 mod tests {
     use super::*;
     use crate::{
-        backend::scripted::{key, script},
-        ui::{KEY_RETURN, KEY_RIGHT},
+        backend::scripted::{key, move_to, press, release, script},
+        ui::{KEY_DOWN, KEY_RETURN, KEY_RIGHT},
     };
 
     #[test]
@@ -1239,6 +1267,57 @@ mod tests {
                 day: 6
             }
         ));
+    }
+
+    /// The centre of the grid cell showing `day` at scale 1.0, with no text.
+    fn day_point(year: u32, month: u32, day: u32) -> (i32, i32) {
+        let cell = first_day_of_month(year, month) + day - 1;
+        let grid_y = BASE_PADDING + BASE_HEADER_HEIGHT + BASE_DAY_HEADER_HEIGHT;
+        let x = BASE_PADDING + cell % 7 * BASE_CELL_SIZE + BASE_CELL_SIZE / 2;
+        let y = grid_y + cell / 7 * BASE_CELL_SIZE + BASE_CELL_SIZE / 2;
+        (x as i32, y as i32)
+    }
+
+    #[test]
+    fn click_after_a_month_change_picks_the_day_under_the_pointer() {
+        let (x, y) = day_point(2027, 1, 31);
+        script(vec![
+            vec![move_to(x, y)],
+            vec![key(KEY_DOWN)],
+            vec![press()],
+            vec![release()],
+            vec![key(KEY_RETURN)],
+        ]);
+        let result = CalendarBuilder::new()
+            .year(2027)
+            .month(1)
+            .day(31)
+            .show()
+            .unwrap();
+        let expected = day_at(
+            2027,
+            2,
+            (x, y),
+            (
+                BASE_PADDING as i32,
+                (BASE_PADDING + BASE_HEADER_HEIGHT + BASE_DAY_HEADER_HEIGHT) as i32,
+            ),
+            BASE_CELL_SIZE,
+        )
+        .unwrap_or(7);
+        assert!(matches!(
+            result,
+            CalendarResult::Selected { year: 2027, month: 2, day } if day == expected
+        ));
+    }
+
+    #[test]
+    fn day_at_ignores_cells_outside_the_month() {
+        let origin = (0, 0);
+        let first = first_day_of_month(2027, 2) as i32;
+        assert_eq!(day_at(2027, 2, (first * 36 + 1, 1), origin, 36), Some(1));
+        assert_eq!(day_at(2027, 2, (6 * 36 + 1, 5 * 36 + 1), origin, 36), None);
+        assert_eq!(day_at(2027, 2, (-1, 1), origin, 36), None);
     }
 
     #[test]

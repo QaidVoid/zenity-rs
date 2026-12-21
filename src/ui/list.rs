@@ -846,6 +846,19 @@ impl ListBuilder {
         } else {
             visible_rows
         };
+        let row_at = |mx: i32, my: i32, scroll_offset: usize, v_scrollbar_hovered: bool| {
+            let v_scrollbar_width = match (rows.len() > data_visible, v_scrollbar_hovered) {
+                (false, _) => 0.0,
+                (true, true) => 12.0 * scale,
+                (true, false) => 8.0 * scale,
+            };
+            let inside = mx >= list_x
+                && mx < list_x + list_w as i32 - v_scrollbar_width as i32
+                && my >= data_y
+                && my < list_y + list_h as i32;
+            let ri = scroll_offset + (my - data_y).max(0) as usize / row_height as usize;
+            (inside && ri < rows.len()).then_some(ri)
+        };
 
         let deadline = self
             .timeout
@@ -933,7 +946,6 @@ impl ListBuilder {
                         }
                     } else {
                         let old_hovered = hovered_row;
-                        hovered_row = None;
 
                         // Update scrollbar hover states
                         let v_scrollbar_width = if v_scrollbar_hovered {
@@ -960,27 +972,7 @@ impl ListBuilder {
                             && my >= list_y + list_h as i32 - h_scrollbar_width as i32
                             && my < list_y + list_h as i32;
 
-                        // Check row hover (only if not over scrollbar)
-                        let effective_v_scrollbar_width =
-                            if v_scrollbar_hovered && rows.len() > data_visible {
-                                12.0 * scale
-                            } else if rows.len() > data_visible {
-                                8.0 * scale
-                            } else {
-                                0.0
-                            };
-
-                        if mx >= list_x
-                            && mx < list_x + list_w as i32 - effective_v_scrollbar_width as i32
-                            && my >= data_y
-                            && my < list_y + list_h as i32
-                        {
-                            let rel_y = (my - data_y) as usize;
-                            let ri = scroll_offset + rel_y / row_height as usize;
-                            if ri < rows.len() {
-                                hovered_row = Some(ri);
-                            }
-                        }
+                        hovered_row = row_at(mx, my, scroll_offset, v_scrollbar_hovered);
 
                         if old_hovered != hovered_row {
                             needs_redraw = true;
@@ -1275,6 +1267,16 @@ impl ListBuilder {
                 _ => {}
             }
 
+            if hovered_row.is_some()
+                && let Some((mx, my)) = last_cursor_pos
+            {
+                let fresh = row_at(mx, my, scroll_offset, v_scrollbar_hovered);
+                if fresh != hovered_row {
+                    hovered_row = fresh;
+                    needs_redraw = true;
+                }
+            }
+
             buttons_dirty |= ok_button.process_event(&event);
             buttons_dirty |= cancel_button.process_event(&event);
 
@@ -1556,7 +1558,10 @@ fn draw_radio(
 mod tests {
     use super::*;
     use crate::{
-        backend::scripted::{key, script},
+        backend::{
+            ScrollDirection,
+            scripted::{key, move_to, press, release, script},
+        },
         ui::{KEY_DOWN, KEY_RETURN},
     };
 
@@ -1572,5 +1577,30 @@ mod tests {
             panic!("expected a selection, got {result:?}");
         };
         assert_eq!(values, ["b"]);
+    }
+
+    #[test]
+    fn click_after_scrolling_picks_the_row_under_the_pointer() {
+        let data_y = BASE_PADDING + BASE_ROW_HEIGHT + 1;
+        let (x, y) = (
+            BASE_PADDING + 40,
+            data_y + BASE_ROW_HEIGHT * 4 + BASE_ROW_HEIGHT / 2,
+        );
+        script(vec![
+            vec![move_to(x as i32, y as i32)],
+            vec![WindowEvent::Scroll(ScrollDirection::Down)],
+            vec![press()],
+            vec![release()],
+            vec![key(KEY_RETURN)],
+        ]);
+        let mut builder = ListBuilder::new().column("N");
+        for n in 1..=100 {
+            builder = builder.row(vec![n.to_string()]);
+        }
+        let result = builder.show().unwrap();
+        let ListResult::Selected(values) = result else {
+            panic!("expected a selection, got {result:?}");
+        };
+        assert_eq!(values, ["7"]);
     }
 }
