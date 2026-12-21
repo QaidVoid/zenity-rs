@@ -13,7 +13,7 @@ use crate::{
         BASE_BUTTON_HEIGHT, BASE_CORNER_RADIUS, BASE_MIN_THUMB, BASE_TITLE_FONT_SIZE, Colors,
         KEY_DOWN, KEY_ESCAPE, KEY_LEFT, KEY_LSHIFT, KEY_RETURN, KEY_RIGHT, KEY_RSHIFT, KEY_SPACE,
         KEY_UP, Thumb, button_row_y, darken, open_window, place_ok_cancel,
-        widgets::{Widget, button::Button, point_in_rect, point_in_widget},
+        widgets::{DOUBLE_CLICK, Widget, button::Button, point_in_rect, point_in_widget},
     },
 };
 
@@ -474,6 +474,7 @@ impl ListBuilder {
         let mut scroll_offset = 0usize;
         let mut h_scroll_offset = 0u32;
         let mut hovered_row: Option<usize> = None;
+        let mut last_row_click: Option<(usize, Instant)> = None;
         let mut single_selected: Option<usize> = None;
         let mut h_scroll_mode = false;
 
@@ -1083,6 +1084,9 @@ impl ListBuilder {
                     // Only process row selection if not clicking on scrollbar
                     if !clicking_scrollbar
                         && let Some(ri) = hovered_row {
+                            let double_clicked = last_row_click
+                                .is_some_and(|(row, at)| row == ri && at.elapsed() < DOUBLE_CLICK);
+                            last_row_click = (!double_clicked).then(|| (ri, Instant::now()));
                             match self.mode {
                                 ListMode::Single => {
                                     single_selected = Some(ri);
@@ -1118,6 +1122,9 @@ impl ListBuilder {
                                 }
                             }
                             needs_redraw = true;
+                            if double_clicked && self.mode != ListMode::Checklist {
+                                return Ok(get_result(&rows, &selected, single_selected, self.mode));
+                            }
                         }
                 }
                 WindowEvent::ButtonRelease(_, _) => {
@@ -1580,10 +1587,57 @@ mod tests {
     use crate::{
         backend::{
             ScrollDirection,
-            scripted::{first_frame, key, move_to, press, release, script},
+            scripted::{click_at, first_frame, key, move_to, press, release, script},
         },
         ui::{KEY_DOWN, KEY_RETURN},
     };
+
+    /// Shows rows `a`, `b` and `c` in `mode`, all unchecked where the mode
+    /// has checkboxes, and clicks row `b` twice in quick succession.
+    fn double_click_b(mode: ListMode) -> ListResult {
+        let data_y = BASE_PADDING + BASE_ROW_HEIGHT + 1;
+        let (x, y) = (
+            BASE_PADDING + 40,
+            data_y + BASE_ROW_HEIGHT + BASE_ROW_HEIGHT / 2,
+        );
+        let mut batches = click_at(x as i32, y as i32);
+        batches.extend(click_at(x as i32, y as i32));
+        script(batches);
+        let toggles = matches!(mode, ListMode::Checklist | ListMode::Radiolist);
+        let mut builder = ListBuilder::new().mode(mode);
+        if toggles {
+            builder = builder.column("Pick");
+        }
+        builder = builder.column("N");
+        for name in ["a", "b", "c"] {
+            let row = if toggles {
+                vec!["FALSE", name]
+            } else {
+                vec![name]
+            };
+            builder = builder.row(row.into_iter().map(String::from).collect());
+        }
+        builder.show().unwrap()
+    }
+
+    #[test]
+    fn double_click_confirms_the_row() {
+        for mode in [ListMode::Single, ListMode::Multiple, ListMode::Radiolist] {
+            let result = double_click_b(mode);
+            let ListResult::Selected(values) = result else {
+                panic!("{mode:?}: expected a selection, got {result:?}");
+            };
+            assert_eq!(values, ["b"], "{mode:?}");
+        }
+    }
+
+    #[test]
+    fn double_click_in_a_checklist_only_toggles() {
+        assert!(matches!(
+            double_click_b(ListMode::Checklist),
+            ListResult::Closed
+        ));
+    }
 
     #[test]
     fn labels_replace_ok_and_cancel() {
