@@ -2,10 +2,10 @@
 
 use std::{
     cell::{Cell, RefCell},
-    time::{Duration, Instant},
+    time::Instant,
 };
 
-use super::Widget;
+use super::{DOUBLE_CLICK, Widget};
 use crate::{
     backend::{Modifiers, WindowEvent},
     render::{Canvas, Font, Rgba},
@@ -20,7 +20,6 @@ const BASE_INPUT_RADIUS: f32 = 5.0;
 const BASE_INPUT_PADDING: f32 = 8.0;
 const BASE_SELECTION_INSET: f32 = 5.0;
 const BASE_CARET_INSET: f32 = 6.0;
-const DOUBLE_CLICK: Duration = Duration::from_millis(400);
 const KEY_A: u32 = 0x61;
 
 /// A single-line text input widget.

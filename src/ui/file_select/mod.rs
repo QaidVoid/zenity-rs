@@ -27,7 +27,7 @@ use crate::{
     ui::{
         Colors, KEY_BACKSPACE, KEY_DOWN, KEY_ESCAPE, KEY_RETURN, KEY_UP, button_row_y, open_window,
         place_ok_cancel,
-        widgets::{Widget, button::Button, text_input::TextInput},
+        widgets::{DOUBLE_CLICK, Widget, button::Button, text_input::TextInput},
     },
 };
 
@@ -349,6 +349,7 @@ impl FileSelectBuilder {
         );
         let mut hovered_sidebar: Option<SidebarRow> = None;
         let mut hovered_entry: Option<usize> = None;
+        let mut last_row_click: Option<(PathBuf, Instant)> = None;
         let mut hovered_toolbar: Option<ToolbarAction> = None;
 
         // Tab-completion state for filename input (save mode)
@@ -1008,18 +1009,25 @@ impl FileSelectBuilder {
                         // File list click
                         if let Some(ei) = hovered_entry {
                             let reclicked = browser.selected_indices.contains(&ei);
-                            // Clicking an already selected directory opens it.
-                            // Multi-selecting directories is only meaningful in
-                            // directory mode, where they stay toggleable and
-                            // only `..` still navigates.
-                            let open_dir = reclicked
-                                && browser.all_entries[ei].is_dir
-                                && (!self.multiple
-                                    || !self.directory
-                                    || browser.all_entries[ei].name == "..");
+                            let entry = &browser.all_entries[ei];
+                            let double_clicked =
+                                last_row_click.as_ref().is_some_and(|(path, at)| {
+                                    *path == entry.path && at.elapsed() < DOUBLE_CLICK
+                                });
+                            last_row_click =
+                                (!double_clicked).then(|| (entry.path.clone(), Instant::now()));
+                            // A double-click always opens a directory. Clicking an
+                            // already selected one also opens it, except in multiple
+                            // directory mode where that click toggles the selection.
+                            let open_dir = entry.is_dir
+                                && (double_clicked
+                                    || (reclicked
+                                        && (!self.multiple
+                                            || !self.directory
+                                            || entry.name == "..")));
 
                             if open_dir {
-                                let dest = browser.all_entries[ei].path.clone();
+                                let dest = entry.path.clone();
                                 browser.navigate_to(dest, &search_text);
                             } else if self.multiple {
                                 // Toggle selection in multiple mode

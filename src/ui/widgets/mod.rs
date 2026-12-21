@@ -4,7 +4,12 @@ pub(crate) mod button;
 pub(crate) mod progress_bar;
 pub(crate) mod text_input;
 
+use std::time::Duration;
+
 use crate::{backend::WindowEvent, render::Canvas, ui::Colors};
+
+/// Longest gap between two presses that still counts as a double-click.
+pub(crate) const DOUBLE_CLICK: Duration = Duration::from_millis(400);
 
 /// Trait for UI widgets.
 #[allow(dead_code)]
