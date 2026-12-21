@@ -1197,94 +1197,9 @@ impl FileSelectBuilder {
                     }
                     if !search_input.has_focus() && !filename_has_focus {
                         match key_event.keysym {
-                            KEY_UP => {
-                                if !browser.filtered_entries.is_empty() {
-                                    let new_index = if let Some(&sel) =
-                                        browser.selected_indices.iter().next()
-                                    {
-                                        if let Some(pos) =
-                                            browser.filtered_entries.iter().position(|&e| e == sel)
-                                        {
-                                            if pos > 0 {
-                                                Some(browser.filtered_entries[pos - 1])
-                                            } else {
-                                                Some(sel)
-                                            }
-                                        } else {
-                                            Some(browser.filtered_entries[0])
-                                        }
-                                    } else {
-                                        Some(browser.filtered_entries[0])
-                                    };
-
-                                    if let Some(idx) = new_index {
-                                        if self.multiple {
-                                            if browser.selected_indices.contains(&idx) {
-                                                browser.selected_indices.remove(&idx);
-                                            } else {
-                                                browser.selected_indices.insert(idx);
-                                            }
-                                        } else {
-                                            browser.selected_indices.clear();
-                                            browser.selected_indices.insert(idx);
-                                        }
-
-                                        if let Some(pos) =
-                                            browser.filtered_entries.iter().position(|&e| e == idx)
-                                            && pos < browser.scroll_offset
-                                        {
-                                            browser.scroll_offset = pos;
-                                        }
-                                        needs_redraw = true;
-                                    }
-                                }
-                            }
-                            KEY_DOWN => {
-                                if !browser.filtered_entries.is_empty() {
-                                    let new_index = if let Some(&sel) =
-                                        browser.selected_indices.iter().next()
-                                    {
-                                        if let Some(pos) =
-                                            browser.filtered_entries.iter().position(|&e| e == sel)
-                                        {
-                                            if pos + 1 < browser.filtered_entries.len() {
-                                                Some(browser.filtered_entries[pos + 1])
-                                            } else {
-                                                Some(sel)
-                                            }
-                                        } else {
-                                            Some(browser.filtered_entries[0])
-                                        }
-                                    } else {
-                                        Some(browser.filtered_entries[0])
-                                    };
-
-                                    if let Some(idx) = new_index {
-                                        if self.multiple {
-                                            if browser.selected_indices.contains(&idx) {
-                                                browser.selected_indices.remove(&idx);
-                                            } else {
-                                                browser.selected_indices.insert(idx);
-                                            }
-                                        } else {
-                                            browser.selected_indices.clear();
-                                            browser.selected_indices.insert(idx);
-                                        }
-
-                                        if let Some(pos) =
-                                            browser.filtered_entries.iter().position(|&e| e == idx)
-                                            && pos >= browser.scroll_offset + visible_items
-                                        {
-                                            browser.scroll_offset = (pos + 1 - visible_items).min(
-                                                browser
-                                                    .filtered_entries
-                                                    .len()
-                                                    .saturating_sub(visible_items),
-                                            );
-                                        }
-                                        needs_redraw = true;
-                                    }
-                                }
+                            KEY_UP | KEY_DOWN => {
+                                browser.step_selection(key_event.keysym == KEY_DOWN, visible_items);
+                                needs_redraw = true;
                             }
                             KEY_RETURN => enter_pressed = true,
                             KEY_BACKSPACE => {
@@ -1984,6 +1899,47 @@ mod tests {
             panic!("expected a selection, got {result:?}");
         };
         assert_eq!(path, dir.join("f00"));
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn arrows_move_a_single_selection_in_multiple_mode() {
+        let dir = temp_dir("multiple-arrows");
+        fill(&dir, 5);
+
+        script(
+            vec![vec![key(KEY_DOWN)]; 3]
+                .into_iter()
+                .chain([vec![key(KEY_RETURN)]])
+                .collect(),
+        );
+
+        let result = FileSelectBuilder::new()
+            .multiple(true)
+            .start_path(&dir)
+            .show()
+            .unwrap();
+        let FileSelectResult::SelectedMultiple(paths) = result else {
+            panic!("expected a selection, got {result:?}");
+        };
+        assert_eq!(paths, [dir.join("f01")]);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn arrows_step_past_the_ends_of_a_selection() {
+        let dir = temp_dir("step-selection");
+        fill(&dir, 5);
+        let mut browser = Browser::new(dir.clone(), false, Vec::new(), "");
+        let at = |pos: usize, browser: &Browser| browser.filtered_entries[pos];
+
+        browser.selected_indices = [at(1, &browser), at(3, &browser)].into();
+        browser.step_selection(true, 10);
+        assert_eq!(browser.selected_indices, [at(4, &browser)].into());
+
+        browser.selected_indices = [at(1, &browser), at(3, &browser)].into();
+        browser.step_selection(false, 10);
+        assert_eq!(browser.selected_indices, [at(0, &browser)].into());
         fs::remove_dir_all(dir).unwrap();
     }
 
