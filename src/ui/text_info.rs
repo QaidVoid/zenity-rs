@@ -489,6 +489,8 @@ impl TextInfoBuilder {
             .timeout
             .map(|secs| Instant::now() + Duration::from_secs(secs as u64));
 
+        let mut queued = None;
+        let mut redraw_pending = false;
         loop {
             if let Some(deadline) = deadline
                 && Instant::now() >= deadline
@@ -496,7 +498,9 @@ impl TextInfoBuilder {
                 return Ok(TextInfoResult::Timeout);
             }
 
-            let event = if deadline.is_some() {
+            let event = if let Some(event) = queued.take() {
+                event
+            } else if deadline.is_some() {
                 match window.poll_for_event()? {
                     Some(e) => e,
                     None => {
@@ -735,53 +739,10 @@ impl TextInfoBuilder {
             }
 
             // Batch process pending events
-            while let Some(ev) = window.poll_for_event()? {
-                match &ev {
-                    WindowEvent::CloseRequested => {
-                        return Ok(TextInfoResult::Closed);
-                    }
-                    WindowEvent::CursorEnter(pos) | WindowEvent::CursorMove(pos) => {
-                        last_cursor_pos = Some((pos.x as i32, pos.y as i32));
-                    }
-                    WindowEvent::ButtonPress(button, _modifiers)
-                        if *button == crate::backend::MouseButton::Left =>
-                    {
-                        if let Some((mx, my)) = last_cursor_pos
-                            && total_lines > visible_lines
-                        {
-                            let (sb_x, sb_w) = scrollbar_hit_x(text_area_w, scale);
-                            let inset = SCROLLBAR_INSET * scale;
-                            let local_x = (mx - text_area_x) as f32;
-                            let local_y = (my - text_area_y) as f32;
-
-                            if let Some(thumb) = Thumb::new(
-                                scrollbar_track_h(text_area_h, scale),
-                                visible_lines as f32,
-                                total_lines as f32,
-                                scroll_offset as f32,
-                                BASE_MIN_THUMB * scale,
-                            ) && local_x >= sb_x
-                                && local_x < sb_x + sb_w
-                                && thumb.contains(local_y - inset)
-                            {
-                                thumb_drag = true;
-                                thumb_drag_offset =
-                                    Some(my - text_area_y - (inset + thumb.offset) as i32);
-                            }
-                        }
-                    }
-                    WindowEvent::ButtonRelease(_, _) => {
-                        thumb_drag = false;
-                        thumb_drag_offset = None;
-                    }
-                    _ => {}
-                }
-
-                needs_redraw |= ok_button.process_event(&ev);
-                needs_redraw |= cancel_button.process_event(&ev);
-            }
-
-            if needs_redraw {
+            queued = window.poll_for_event()?;
+            redraw_pending |= needs_redraw;
+            if redraw_pending && queued.is_none() {
+                redraw_pending = false;
                 draw(
                     &mut canvas,
                     colors,
@@ -893,6 +854,28 @@ mod tests {
     use std::time::{Duration, Instant};
 
     use super::*;
+    use crate::{
+        backend::scripted::{key, script},
+        ui::{KEY_DOWN, KEY_RETURN},
+    };
+
+    #[test]
+    fn queued_return_after_scrolling_is_not_dropped() {
+        let path = std::env::temp_dir().join(format!("zenity-rs-text-info-{}", std::process::id()));
+        std::fs::write(&path, "line\n".repeat(200)).unwrap();
+        script(vec![vec![key(KEY_DOWN), key(KEY_DOWN), key(KEY_RETURN)]]);
+        let result = TextInfoBuilder::new()
+            .filename(path.to_str().unwrap())
+            .show()
+            .unwrap();
+        std::fs::remove_file(path).unwrap();
+        assert!(matches!(
+            result,
+            TextInfoResult::Ok {
+                checkbox_checked: false
+            }
+        ));
+    }
 
     #[test]
     fn wraps_long_single_line_quickly() {

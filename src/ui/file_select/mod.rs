@@ -721,6 +721,8 @@ impl FileSelectBuilder {
             .timeout
             .map(|secs| Instant::now() + Duration::from_secs(secs as u64));
 
+        let mut queued = None;
+        let mut redraw_pending = false;
         loop {
             if let Some(deadline) = deadline
                 && Instant::now() >= deadline
@@ -728,7 +730,9 @@ impl FileSelectBuilder {
                 return Ok(FileSelectResult::Timeout);
             }
 
-            let event = if deadline.is_some() {
+            let event = if let Some(event) = queued.take() {
+                event
+            } else if deadline.is_some() {
                 match window.poll_for_event()? {
                     Some(e) => e,
                     None => {
@@ -1616,51 +1620,13 @@ impl FileSelectBuilder {
                 return Ok(FileSelectResult::Cancelled);
             }
 
-            // Batch pending events
-            while let Some(ev) = window.poll_for_event()? {
-                match &ev {
-                    WindowEvent::CloseRequested => {
-                        return Ok(FileSelectResult::Closed);
-                    }
-                    WindowEvent::CursorEnter(pos) | WindowEvent::CursorMove(pos) => {
-                        mouse_x = pos.x as i32;
-                        mouse_y = pos.y as i32;
-                    }
-                    WindowEvent::ButtonPress(button, _modifiers)
-                        if *button == MouseButton::Left =>
-                    {
-                        if mouse_x >= main_x + main_w as i32 - scrollbar_gutter as i32
-                            && mouse_x < main_x + main_w as i32
-                            && mouse_y >= list_y
-                            && mouse_y < list_y + list_h as i32
-                            && let Some((_, thumb_y, _, thumb_h)) = layout.scrollbar_thumb(
-                                browser.filtered_entries.len(),
-                                browser.scroll_offset,
-                                scrollbar_hovered,
-                            )
-                            && (mouse_y as f32) >= thumb_y
-                            && (mouse_y as f32) < thumb_y + thumb_h
-                        {
-                            thumb_drag = true;
-                            thumb_drag_offset = Some(mouse_y - thumb_y as i32);
-                        }
-                    }
-                    WindowEvent::ButtonRelease(_, _) => {
-                        thumb_drag = false;
-                        thumb_drag_offset = None;
-                    }
-                    _ => {}
+            queued = window.poll_for_event()?;
+            redraw_pending |= needs_redraw;
+            if redraw_pending && queued.is_none() {
+                redraw_pending = false;
+                if hovered_entry.is_some() {
+                    hovered_entry = entry_at(&layout, &browser, mouse_x, mouse_y);
                 }
-
-                needs_redraw |= ok_button.process_event(&ev);
-                needs_redraw |= cancel_button.process_event(&ev);
-            }
-
-            if needs_redraw && hovered_entry.is_some() {
-                hovered_entry = entry_at(&layout, &browser, mouse_x, mouse_y);
-            }
-
-            if needs_redraw {
                 let sig = ChromeSig {
                     dir: browser.current_dir.to_path_buf(),
                     show_hidden: browser.show_hidden,
@@ -1841,6 +1807,21 @@ mod tests {
             panic!("expected a selection, got {result:?}");
         };
         assert_eq!(path, dir.join("f04"));
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn queued_keys_all_reach_the_list() {
+        let dir = temp_dir("queued-keys");
+        fill(&dir, 2);
+
+        script(vec![vec![key(KEY_DOWN), key(KEY_DOWN), key(KEY_RETURN)]]);
+
+        let result = FileSelectBuilder::new().start_path(&dir).show().unwrap();
+        let FileSelectResult::Selected(path) = result else {
+            panic!("expected a selection, got {result:?}");
+        };
+        assert_eq!(path, dir.join("f00"));
         fs::remove_dir_all(dir).unwrap();
     }
 

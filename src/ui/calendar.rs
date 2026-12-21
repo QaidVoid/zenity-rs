@@ -269,6 +269,8 @@ impl CalendarBuilder {
             .timeout
             .map(|secs| Instant::now() + Duration::from_secs(secs as u64));
 
+        let mut queued = None;
+        let mut redraw_pending = false;
         loop {
             if let Some(deadline) = deadline
                 && Instant::now() >= deadline
@@ -276,7 +278,9 @@ impl CalendarBuilder {
                 return Ok(CalendarResult::Timeout);
             }
 
-            let event = if deadline.is_some() {
+            let event = if let Some(event) = queued.take() {
+                event
+            } else if deadline.is_some() {
                 match window.poll_for_event()? {
                     Some(e) => e,
                     None => {
@@ -584,19 +588,10 @@ impl CalendarBuilder {
                 return Ok(CalendarResult::Cancelled);
             }
 
-            while let Some(ev) = window.poll_for_event()? {
-                if let WindowEvent::CloseRequested = ev {
-                    return Ok(CalendarResult::Closed);
-                }
-                if let WindowEvent::CursorMove(pos) = ev {
-                    mouse_x = pos.x as i32;
-                    mouse_y = pos.y as i32;
-                }
-                needs_redraw |= ok_button.process_event(&ev);
-                needs_redraw |= cancel_button.process_event(&ev);
-            }
-
-            if needs_redraw {
+            queued = window.poll_for_event()?;
+            redraw_pending |= needs_redraw;
+            if redraw_pending && queued.is_none() {
+                redraw_pending = false;
                 draw_calendar(
                     &mut canvas,
                     colors,
@@ -1220,6 +1215,31 @@ fn month_name(month: u32) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{
+        backend::scripted::{key, script},
+        ui::{KEY_RETURN, KEY_RIGHT},
+    };
+
+    #[test]
+    fn queued_keys_all_move_the_day() {
+        let mut batch = vec![key(KEY_RIGHT); 5];
+        batch.push(key(KEY_RETURN));
+        script(vec![batch]);
+        let result = CalendarBuilder::new()
+            .year(2027)
+            .month(1)
+            .day(1)
+            .show()
+            .unwrap();
+        assert!(matches!(
+            result,
+            CalendarResult::Selected {
+                year: 2027,
+                month: 1,
+                day: 6
+            }
+        ));
+    }
 
     #[test]
     fn clamp_day_respects_month_length() {

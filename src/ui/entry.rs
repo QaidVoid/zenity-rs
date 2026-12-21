@@ -270,6 +270,8 @@ impl EntryBuilder {
             .timeout
             .map(|secs| Instant::now() + Duration::from_secs(secs as u64));
 
+        let mut queued = None;
+        let mut redraw_pending = false;
         loop {
             if let Some(deadline) = deadline
                 && Instant::now() >= deadline
@@ -277,7 +279,9 @@ impl EntryBuilder {
                 return Ok(EntryResult::Timeout);
             }
 
-            let event = if deadline.is_some() {
+            let event = if let Some(event) = queued.take() {
+                event
+            } else if deadline.is_some() {
                 match window.poll_for_event()? {
                     Some(e) => e,
                     None => {
@@ -382,35 +386,10 @@ impl EntryBuilder {
             }
 
             // Batch process pending events
-            while let Some(event) = window.poll_for_event()? {
-                match &event {
-                    WindowEvent::CloseRequested => {
-                        return Ok(EntryResult::Closed);
-                    }
-                    _ => {
-                        if input.process_event(&event) {
-                            needs_redraw = true;
-                        }
-                        if input.was_submitted() {
-                            return Ok(EntryResult::Text(input.text().to_string()));
-                        }
-                        if ok_button.process_event(&event) {
-                            needs_redraw = true;
-                        }
-                        if cancel_button.process_event(&event) {
-                            needs_redraw = true;
-                        }
-                        if ok_button.was_clicked() {
-                            return Ok(EntryResult::Text(input.text().to_string()));
-                        }
-                        if cancel_button.was_clicked() {
-                            return Ok(EntryResult::Cancelled);
-                        }
-                    }
-                }
-            }
-
-            if needs_redraw {
+            queued = window.poll_for_event()?;
+            redraw_pending |= needs_redraw;
+            if redraw_pending && queued.is_none() {
+                redraw_pending = false;
                 draw(
                     &mut canvas,
                     colors,
@@ -432,5 +411,27 @@ impl EntryBuilder {
 impl Default for EntryBuilder {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        backend::{
+            WindowEvent,
+            scripted::{key, script},
+        },
+        ui::{KEY_ESCAPE, KEY_RETURN},
+    };
+
+    #[test]
+    fn queued_escape_is_not_dropped() {
+        script(vec![
+            vec![WindowEvent::TextInput('a'), key(KEY_ESCAPE)],
+            vec![WindowEvent::TextInput('b'), key(KEY_RETURN)],
+        ]);
+        let result = EntryBuilder::new().show().unwrap();
+        assert!(matches!(result, EntryResult::Closed));
     }
 }
