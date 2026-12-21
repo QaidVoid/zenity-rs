@@ -1569,11 +1569,15 @@ impl FileSelectBuilder {
             }
 
             if save_requested
-                && let Some(name) = filename_input.as_ref().map(|fi| fi.text().trim())
-                && !name.is_empty()
+                && let Some(fi) = filename_input.as_mut()
+                && !fi.text().trim().is_empty()
             {
-                let path = browser.current_dir.join(name);
-                if confirm_replace(&path, colors)? {
+                let path = browser.current_dir.join(fi.text().trim());
+                if path.is_dir() {
+                    browser.navigate_to(path, &search_text);
+                    fi.set_text("");
+                    needs_redraw = true;
+                } else if confirm_replace(&path, colors)? {
                     return Ok(FileSelectResult::Selected(path));
                 }
             }
@@ -1843,6 +1847,29 @@ mod tests {
             panic!("expected a selection, got {result:?}");
         };
         assert_eq!(path, dir.join("new"));
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn typed_folder_name_opens_the_folder() {
+        let dir = temp_dir("save-into-folder");
+        fs::create_dir(dir.join("sub")).unwrap();
+
+        let mut batches = type_text("sub");
+        batches.push(vec![key(KEY_RETURN)]);
+        batches.extend(type_text("new"));
+        batches.push(vec![key(KEY_RETURN)]);
+        script(batches);
+
+        let result = FileSelectBuilder::new()
+            .save(true)
+            .start_path(&dir)
+            .show()
+            .unwrap();
+        let FileSelectResult::Selected(path) = result else {
+            panic!("expected a selection, got {result:?}");
+        };
+        assert_eq!(path, dir.join("sub").join("new"));
         fs::remove_dir_all(dir).unwrap();
     }
 
