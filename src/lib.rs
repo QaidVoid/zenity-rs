@@ -9,6 +9,7 @@ pub(crate) mod render;
 pub mod ui;
 
 pub use app_id::{set_app_id, set_wm_class, set_wm_class_instance};
+pub use backend::{set_modal, set_parent_window};
 pub use error::Error;
 pub use ui::{
     ButtonPreset, Colors, DialogResult, Icon, THEME_DARK, THEME_LIGHT,

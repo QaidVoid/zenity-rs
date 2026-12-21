@@ -153,6 +153,17 @@ fn usage_error() -> i32 {
     EXIT_ERROR
 }
 
+/// Parses an X11 window ID, in hex with a `0x` prefix or in decimal.
+fn parse_window_id(value: &str) -> Result<u32, std::num::ParseIntError> {
+    match value
+        .strip_prefix("0x")
+        .or_else(|| value.strip_prefix("0X"))
+    {
+        Some(hex) => u32::from_str_radix(hex, 16),
+        None => value.parse(),
+    }
+}
+
 fn main() -> ExitCode {
     match run() {
         Ok(code) => ExitCode::from(code as u8),
@@ -184,6 +195,8 @@ fn run() -> Result<i32, Box<dyn std::error::Error>> {
     let mut app_id: Option<String> = None;
     let mut wm_class: Option<String> = None;
     let mut wm_name: Option<String> = None;
+    let mut attach: Option<u32> = None;
+    let mut modal = false;
 
     // Shared options (for list, forms, file-selector)
     let mut separator = String::from("|");
@@ -297,6 +310,8 @@ fn run() -> Result<i32, Box<dyn std::error::Error>> {
                 // one half of X11 WM_CLASS and stand in for --app-id on Wayland.
                 Long("class") => wm_class = Some(parser.value()?.string()?),
                 Long("name") => wm_name = Some(parser.value()?.string()?),
+                Long("modal") => modal = true,
+                Long("attach") => attach = Some(parse_window_id(&parser.value()?.string()?)?),
 
                 // Progress options
                 Long("percentage") => percentage = parser.value()?.string()?.parse()?,
@@ -371,7 +386,6 @@ fn run() -> Result<i32, Box<dyn std::error::Error>> {
                 // Accepted for zenity compatibility but not yet honored. They
                 // are real zenity options, so rejecting them would fail scripts
                 // that pass them; their values are consumed and dropped.
-                Long("modal") => {}
                 Long("editable") | Long("print-partial") => {}
                 Long("print-column") | Long("date-format") | Long("forms-date-format") => {
                     let _ = parser.value()?;
@@ -409,6 +423,12 @@ fn run() -> Result<i32, Box<dyn std::error::Error>> {
     }
     if let Some(name) = wm_name {
         zenity_rs::set_wm_class_instance(name);
+    }
+    if let Some(xid) = attach {
+        zenity_rs::set_parent_window(xid);
+    }
+    if modal {
+        zenity_rs::set_modal(true);
     }
 
     // Resolved after parsing so the flag works on either side of --entry
@@ -861,6 +881,8 @@ USAGE:
     --app-id=ID           Set the application identifier (WM_CLASS on X11, app_id on Wayland)
     --class=CLASS         Set the WM_CLASS class on X11, app_id on Wayland (for compatibility)
     --name=NAME           Set the WM_CLASS name on X11, app_id on Wayland (for compatibility)
+    --attach=WINDOW       Keep the dialog above an X11 window (hex or decimal ID)
+    --modal               Mark the dialog as modal on X11, ignored on Wayland
     -h, --help            Print this help message
     --version             Print version information
 
@@ -980,6 +1002,16 @@ mod tests {
         );
         assert_eq!(labels("", "Abort", ButtonPreset::Ok), ["OK", "Abort"]);
         assert_eq!(labels("Go", "", ButtonPreset::Empty), ["Go"]);
+    }
+
+    #[test]
+    fn window_ids_parse_as_hex_or_decimal() {
+        assert_eq!(parse_window_id("0x3a00007"), Ok(0x3a00007));
+        assert_eq!(parse_window_id("0X3A00007"), Ok(0x3a00007));
+        assert_eq!(parse_window_id("60817415"), Ok(60817415));
+        assert!(parse_window_id("window").is_err());
+        assert!(parse_window_id("0x").is_err());
+        assert!(parse_window_id("0x100000000").is_err());
     }
 
     #[test]
