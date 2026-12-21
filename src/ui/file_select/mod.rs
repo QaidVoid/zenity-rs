@@ -144,6 +144,8 @@ pub struct FileSelectBuilder {
     width: Option<u32>,
     height: Option<u32>,
     colors: Option<&'static Colors>,
+    ok_label: Option<String>,
+    cancel_label: Option<String>,
     timeout: Option<u32>,
     filters: Vec<FileFilter>,
     multiple: bool,
@@ -161,6 +163,8 @@ impl FileSelectBuilder {
             width: None,
             height: None,
             colors: None,
+            ok_label: None,
+            cancel_label: None,
             timeout: None,
             filters: Vec::new(),
             multiple: false,
@@ -196,6 +200,18 @@ impl FileSelectBuilder {
     /// Close the dialog on its own after `seconds`, reporting a timeout.
     pub fn timeout(mut self, seconds: u32) -> Self {
         self.timeout = Some(seconds);
+        self
+    }
+
+    /// Replace the label of the OK button. An empty label keeps the default.
+    pub fn ok_label(mut self, label: &str) -> Self {
+        self.ok_label = (!label.is_empty()).then(|| label.to_string());
+        self
+    }
+
+    /// Replace the label of the Cancel button. An empty label keeps the default.
+    pub fn cancel_label(mut self, label: &str) -> Self {
+        self.cancel_label = (!label.is_empty()).then(|| label.to_string());
         self
     }
 
@@ -302,9 +318,19 @@ impl FileSelectBuilder {
         let mounted_drives = get_mounted_drives();
 
         // Create UI elements at physical scale
-        let mut ok_button =
-            Button::new(if self.save { "Save" } else { "Open" }, &font, scale).primary();
-        let mut cancel_button = Button::new("Cancel", &font, scale);
+        let mut ok_button = Button::new(
+            self.ok_label
+                .as_deref()
+                .unwrap_or(if self.save { "Save" } else { "Open" }),
+            &font,
+            scale,
+        )
+        .primary();
+        let mut cancel_button = Button::new(
+            self.cancel_label.as_deref().unwrap_or("Cancel"),
+            &font,
+            scale,
+        );
 
         // Search input
         let mut search_input = TextInput::new(search_width)
@@ -1757,6 +1783,36 @@ const POPUP_ITEM_HEIGHT: i32 = 26;
 #[cfg(test)]
 mod tests {
     use std::fs;
+
+    use crate::backend::scripted::first_frame;
+
+    #[test]
+    fn labels_replace_ok_and_cancel() {
+        let dir = temp_dir("labels");
+        let plain = first_frame(|| FileSelectBuilder::new().start_path(&dir).show());
+        let ok = first_frame(|| {
+            FileSelectBuilder::new()
+                .start_path(&dir)
+                .ok_label("Go")
+                .show()
+        });
+        let cancel = first_frame(|| {
+            FileSelectBuilder::new()
+                .start_path(&dir)
+                .cancel_label("Stop")
+                .show()
+        });
+        let empty = first_frame(|| {
+            FileSelectBuilder::new()
+                .start_path(&dir)
+                .ok_label("")
+                .show()
+        });
+        fs::remove_dir_all(dir).unwrap();
+        assert_ne!(plain, ok);
+        assert_ne!(plain, cancel);
+        assert_eq!(plain, empty);
+    }
 
     use super::*;
     use crate::backend::{

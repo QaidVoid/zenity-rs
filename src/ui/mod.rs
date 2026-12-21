@@ -143,9 +143,9 @@ pub(crate) fn place_ok_cancel(
 ///
 /// Dialogs size their window from logical measurements taken at scale 1.0
 /// before the real font exists, so `font` must be loaded at that scale.
-pub(crate) fn ok_cancel_logical_width(font: &Font) -> u32 {
-    Button::new("OK", font, 1.0).width()
-        + Button::new("Cancel", font, 1.0).width()
+pub(crate) fn ok_cancel_logical_width(font: &Font, ok: &str, cancel: &str) -> u32 {
+    Button::new(ok, font, 1.0).width()
+        + Button::new(cancel, font, 1.0).width()
         + BASE_BUTTON_SPACING
 }
 
