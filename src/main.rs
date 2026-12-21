@@ -894,7 +894,7 @@ USAGE:
     --separator=TEXT  Output separator for multiple files (default: space)
     --filename=TEXT   Default filename/path
     --file-filter=SPEC Add file filter (e.g., "*.rs" or "Video | *.mkv *.mp4")
-    --confirm-overwrite Deprecated, accepted for compatibility
+    --confirm-overwrite Deprecated, saving always confirms a replace
 
   --list                Display a list selection dialog
     --column=TEXT     Add a column header (can be repeated)

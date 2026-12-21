@@ -25,8 +25,10 @@ use crate::{
     error::Error,
     render::{Canvas, Font},
     ui::{
-        Colors, KEY_BACKSPACE, KEY_DOWN, KEY_ESCAPE, KEY_RETURN, KEY_UP, button_row_y, open_window,
-        place_ok_cancel,
+        ButtonPreset, Colors, DialogResult, Icon, KEY_BACKSPACE, KEY_DOWN, KEY_ESCAPE, KEY_RETURN,
+        KEY_UP, button_row_y,
+        message::MessageBuilder,
+        open_window, place_ok_cancel,
         widgets::{DOUBLE_CLICK, Widget, button::Button, text_input::TextInput},
     },
 };
@@ -746,6 +748,7 @@ impl FileSelectBuilder {
             let mut needs_redraw = false;
             let mut enter_pressed = false;
             let mut ok_pressed = false;
+            let mut save_requested = false;
 
             match &event {
                 WindowEvent::CloseRequested => return Ok(FileSelectResult::Closed),
@@ -1547,12 +1550,7 @@ impl FileSelectBuilder {
                             completion_popup_index = 0;
                             needs_redraw = true;
                         } else {
-                            let name = fi.text().trim().to_string();
-                            if !name.is_empty() {
-                                return Ok(FileSelectResult::Selected(
-                                    browser.current_dir.join(&name),
-                                ));
-                            }
+                            save_requested = true;
                         }
                     }
                 }
@@ -1563,16 +1561,20 @@ impl FileSelectBuilder {
             needs_redraw |= cancel_button.process_event(&event);
 
             if ok_button.was_clicked() {
-                // In save mode, use filename input text
                 if save_mode {
-                    if let Some(ref fi) = filename_input {
-                        let name = fi.text().trim().to_string();
-                        if !name.is_empty() {
-                            return Ok(FileSelectResult::Selected(browser.current_dir.join(&name)));
-                        }
-                    }
+                    save_requested = true;
                 } else {
                     ok_pressed = true;
+                }
+            }
+
+            if save_requested
+                && let Some(name) = filename_input.as_ref().map(|fi| fi.text().trim())
+                && !name.is_empty()
+            {
+                let path = browser.current_dir.join(name);
+                if confirm_replace(&path, colors)? {
+                    return Ok(FileSelectResult::Selected(path));
                 }
             }
 
@@ -1705,6 +1707,29 @@ impl FileSelectBuilder {
     }
 }
 
+/// Whether a save may write to `path`. An existing file is only replaced
+/// once the user confirms it.
+fn confirm_replace(path: &Path, colors: &'static Colors) -> Result<bool, Error> {
+    if !path.is_file() {
+        return Ok(true);
+    }
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    let answer = MessageBuilder::new()
+        .title("Replace File?")
+        .text(&format!(
+            "A file named \"{name}\" already exists. Do you want to replace it?"
+        ))
+        .icon(Icon::Warning)
+        .no_markup(true)
+        .buttons(ButtonPreset::Custom(vec![
+            "Replace".to_string(),
+            "Cancel".to_string(),
+        ]))
+        .colors(colors)
+        .show()?;
+    Ok(matches!(answer, DialogResult::Button(0)))
+}
+
 /// The entry drawn under a point, as an index into `all_entries`. Derived
 /// from the current listing and scroll, so it never outlives a navigation.
 fn entry_at(layout: &Layout, browser: &Browser, mx: i32, my: i32) -> Option<usize> {
@@ -1732,7 +1757,7 @@ mod tests {
     use super::*;
     use crate::backend::{
         ScrollDirection,
-        scripted::{key, move_to, press, release, script},
+        scripted::{key, move_to, press, release, script, take, type_text},
     };
 
     /// A fresh directory under the system temp dir, unique per test.
@@ -1765,6 +1790,60 @@ mod tests {
 
     fn scroll_down() -> Vec<WindowEvent> {
         vec![WindowEvent::Scroll(ScrollDirection::Down)]
+    }
+
+    /// Saves `name` in `dir`, answering the replace prompt, if one opens,
+    /// with `answer`. The first Return accepts the completion popup that
+    /// typing an existing name opens.
+    fn save_as(dir: &Path, name: &str, answer: u32) -> FileSelectResult {
+        let mut batches = type_text(name);
+        batches.push(vec![key(KEY_RETURN)]);
+        batches.push(vec![key(KEY_RETURN)]);
+        script(batches);
+        script(vec![vec![key(answer)]]);
+        FileSelectBuilder::new()
+            .save(true)
+            .start_path(dir)
+            .show()
+            .unwrap()
+    }
+
+    #[test]
+    fn saving_over_a_file_needs_confirmation() {
+        let dir = temp_dir("replace-declined");
+        fs::write(dir.join("old"), "keep").unwrap();
+
+        let result = save_as(&dir, "old", KEY_ESCAPE);
+        assert!(take().is_none(), "no replace prompt was shown");
+        assert!(matches!(result, FileSelectResult::Closed));
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn confirmed_replace_returns_the_file() {
+        let dir = temp_dir("replace-confirmed");
+        fs::write(dir.join("old"), "keep").unwrap();
+
+        let result = save_as(&dir, "old", KEY_RETURN);
+        assert!(take().is_none(), "no replace prompt was shown");
+        let FileSelectResult::Selected(path) = result else {
+            panic!("expected a selection, got {result:?}");
+        };
+        assert_eq!(path, dir.join("old"));
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn saving_a_new_file_does_not_prompt() {
+        let dir = temp_dir("replace-new");
+
+        let result = save_as(&dir, "new", KEY_RETURN);
+        assert!(take().is_some(), "a replace prompt was shown");
+        let FileSelectResult::Selected(path) = result else {
+            panic!("expected a selection, got {result:?}");
+        };
+        assert_eq!(path, dir.join("new"));
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
