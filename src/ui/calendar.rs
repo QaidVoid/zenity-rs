@@ -77,6 +77,8 @@ pub struct CalendarBuilder {
     width: Option<u32>,
     height: Option<u32>,
     colors: Option<&'static Colors>,
+    ok_label: Option<String>,
+    cancel_label: Option<String>,
     timeout: Option<u32>,
 }
 
@@ -91,6 +93,8 @@ impl CalendarBuilder {
             width: None,
             height: None,
             colors: None,
+            ok_label: None,
+            cancel_label: None,
             timeout: None,
         }
     }
@@ -126,6 +130,18 @@ impl CalendarBuilder {
     /// Close the dialog on its own after `seconds`, reporting a timeout.
     pub fn timeout(mut self, seconds: u32) -> Self {
         self.timeout = Some(seconds);
+        self
+    }
+
+    /// Replace the label of the OK button. An empty label keeps the default.
+    pub fn ok_label(mut self, label: &str) -> Self {
+        self.ok_label = (!label.is_empty()).then(|| label.to_string());
+        self
+    }
+
+    /// Replace the label of the Cancel button. An empty label keeps the default.
+    pub fn cancel_label(mut self, label: &str) -> Self {
+        self.cancel_label = (!label.is_empty()).then(|| label.to_string());
         self
     }
 
@@ -206,8 +222,12 @@ impl CalendarBuilder {
         let mut selected_day = clamp_day(year, month, self.day.unwrap_or(now.2));
 
         // Create buttons at physical scale
-        let mut ok_button = Button::new("OK", &font, scale);
-        let mut cancel_button = Button::new("Cancel", &font, scale);
+        let mut ok_button = Button::new(self.ok_label.as_deref().unwrap_or("OK"), &font, scale);
+        let mut cancel_button = Button::new(
+            self.cancel_label.as_deref().unwrap_or("Cancel"),
+            &font,
+            scale,
+        );
 
         // Layout in physical coordinates
         let mut y = padding as i32;
@@ -1244,9 +1264,41 @@ fn month_name(month: u32) -> &'static str {
 mod tests {
     use super::*;
     use crate::{
-        backend::scripted::{key, move_to, press, release, script},
+        backend::scripted::{first_frame, key, move_to, press, release, script},
         ui::{KEY_DOWN, KEY_RETURN, KEY_RIGHT},
     };
+
+    #[test]
+    fn labels_replace_ok_and_cancel() {
+        let plain = first_frame(|| CalendarBuilder::new().year(2027).month(1).day(1).show());
+        let ok = first_frame(|| {
+            CalendarBuilder::new()
+                .year(2027)
+                .month(1)
+                .day(1)
+                .ok_label("Go")
+                .show()
+        });
+        let cancel = first_frame(|| {
+            CalendarBuilder::new()
+                .year(2027)
+                .month(1)
+                .day(1)
+                .cancel_label("Stop")
+                .show()
+        });
+        let empty = first_frame(|| {
+            CalendarBuilder::new()
+                .year(2027)
+                .month(1)
+                .day(1)
+                .ok_label("")
+                .show()
+        });
+        assert_ne!(plain, ok);
+        assert_ne!(plain, cancel);
+        assert_eq!(plain, empty);
+    }
 
     #[test]
     fn queued_keys_all_move_the_day() {

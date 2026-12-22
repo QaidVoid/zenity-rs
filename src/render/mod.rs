@@ -203,6 +203,12 @@ impl Canvas {
         }
     }
 
+    /// The raw RGBA pixels, for comparing frames in tests.
+    #[cfg(test)]
+    pub(crate) fn pixels(&self) -> &[u8] {
+        self.pixmap.data()
+    }
+
     /// Converts the whole canvas to premultiplied ARGB, reusing `out`'s capacity.
     /// Output byte order is B, G, R, A (little-endian ARGB u32), matching X11/Wayland.
     #[cfg(feature = "x11")]

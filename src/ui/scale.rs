@@ -55,6 +55,8 @@ pub struct ScaleBuilder {
     width: Option<u32>,
     height: Option<u32>,
     colors: Option<&'static Colors>,
+    ok_label: Option<String>,
+    cancel_label: Option<String>,
     timeout: Option<u32>,
 }
 
@@ -71,6 +73,8 @@ impl ScaleBuilder {
             width: None,
             height: None,
             colors: None,
+            ok_label: None,
+            cancel_label: None,
             timeout: None,
         }
     }
@@ -121,6 +125,18 @@ impl ScaleBuilder {
         self
     }
 
+    /// Replace the label of the OK button. An empty label keeps the default.
+    pub fn ok_label(mut self, label: &str) -> Self {
+        self.ok_label = (!label.is_empty()).then(|| label.to_string());
+        self
+    }
+
+    /// Replace the label of the Cancel button. An empty label keeps the default.
+    pub fn cancel_label(mut self, label: &str) -> Self {
+        self.cancel_label = (!label.is_empty()).then(|| label.to_string());
+        self
+    }
+
     pub fn colors(mut self, colors: &'static Colors) -> Self {
         self.colors = Some(colors);
         self
@@ -157,7 +173,11 @@ impl ScaleBuilder {
             0
         };
 
-        let logical_buttons_width = ok_cancel_logical_width(&temp_font);
+        let logical_buttons_width = ok_cancel_logical_width(
+            &temp_font,
+            self.ok_label.as_deref().unwrap_or("OK"),
+            self.cancel_label.as_deref().unwrap_or("Cancel"),
+        );
         let logical_content_width = BASE_SLIDER_WIDTH.max(logical_buttons_width);
         let calc_width = (logical_content_width + BASE_PADDING * 2).max(BASE_MIN_WIDTH);
 
@@ -194,8 +214,12 @@ impl ScaleBuilder {
         let slider_width = (BASE_SLIDER_WIDTH as f32 * scale) as u32;
 
         // Create buttons at physical scale
-        let mut ok_button = Button::new("OK", &font, scale);
-        let mut cancel_button = Button::new("Cancel", &font, scale);
+        let mut ok_button = Button::new(self.ok_label.as_deref().unwrap_or("OK"), &font, scale);
+        let mut cancel_button = Button::new(
+            self.cancel_label.as_deref().unwrap_or("Cancel"),
+            &font,
+            scale,
+        );
 
         // Render prompt text at physical scale
         let prompt_canvas = if !self.text.is_empty() {
@@ -623,9 +647,20 @@ fn ratio_to_value(min: i32, max: i32, step: i32, ratio: f32) -> i32 {
 mod tests {
     use super::*;
     use crate::{
-        backend::scripted::{key, script},
+        backend::scripted::{first_frame, key, script},
         ui::{KEY_RETURN, KEY_RIGHT},
     };
+
+    #[test]
+    fn labels_replace_ok_and_cancel() {
+        let plain = first_frame(|| ScaleBuilder::new().show());
+        let ok = first_frame(|| ScaleBuilder::new().ok_label("Go").show());
+        let cancel = first_frame(|| ScaleBuilder::new().cancel_label("Stop").show());
+        let empty = first_frame(|| ScaleBuilder::new().ok_label("").show());
+        assert_ne!(plain, ok);
+        assert_ne!(plain, cancel);
+        assert_eq!(plain, empty);
+    }
 
     #[test]
     fn queued_keys_all_change_the_value() {

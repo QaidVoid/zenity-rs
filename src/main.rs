@@ -481,7 +481,9 @@ fn run() -> Result<i32, Box<dyn std::error::Error>> {
             let mut builder = entry()
                 .title(if title.is_empty() { "Entry" } else { &title })
                 .text(&text)
-                .entry_text(&entry_text);
+                .entry_text(&entry_text)
+                .ok_label(&ok_label)
+                .cancel_label(&cancel_label);
             if let Some(t) = timeout {
                 builder = builder.timeout(t);
             }
@@ -497,7 +499,9 @@ fn run() -> Result<i32, Box<dyn std::error::Error>> {
         DialogType::Password => {
             let mut builder = password()
                 .title(if title.is_empty() { "Password" } else { &title })
-                .text(&text);
+                .text(&text)
+                .ok_label(&ok_label)
+                .cancel_label(&cancel_label);
             if let Some(t) = timeout {
                 builder = builder.timeout(t);
             }
@@ -533,7 +537,9 @@ fn run() -> Result<i32, Box<dyn std::error::Error>> {
             Ok(result.exit_code())
         }
         DialogType::FileSelection => {
-            let mut builder = file_select();
+            let mut builder = file_select()
+                .ok_label(&ok_label)
+                .cancel_label(&cancel_label);
             if !title.is_empty() {
                 builder = builder.title(&title);
             }
@@ -561,7 +567,7 @@ fn run() -> Result<i32, Box<dyn std::error::Error>> {
             Ok(handle_file_select_result(result, &separator))
         }
         DialogType::List => {
-            let mut builder = list();
+            let mut builder = list().ok_label(&ok_label).cancel_label(&cancel_label);
             if !title.is_empty() {
                 builder = builder.title(&title);
             }
@@ -624,7 +630,7 @@ fn run() -> Result<i32, Box<dyn std::error::Error>> {
             Ok(handle_list_result(result, &separator))
         }
         DialogType::Calendar => {
-            let mut builder = calendar();
+            let mut builder = calendar().ok_label(&ok_label).cancel_label(&cancel_label);
             if !title.is_empty() {
                 builder = builder.title(&title);
             }
@@ -653,7 +659,7 @@ fn run() -> Result<i32, Box<dyn std::error::Error>> {
             Ok(handle_calendar_result(result))
         }
         DialogType::TextInfo => {
-            let mut builder = text_info();
+            let mut builder = text_info().ok_label(&ok_label).cancel_label(&cancel_label);
             if !title.is_empty() {
                 builder = builder.title(&title);
             }
@@ -680,7 +686,7 @@ fn run() -> Result<i32, Box<dyn std::error::Error>> {
             Ok(handle_text_info_result(result, has_checkbox))
         }
         DialogType::Scale => {
-            let mut builder = scale();
+            let mut builder = scale().ok_label(&ok_label).cancel_label(&cancel_label);
             if !title.is_empty() {
                 builder = builder.title(&title);
             }
@@ -706,7 +712,7 @@ fn run() -> Result<i32, Box<dyn std::error::Error>> {
             Ok(handle_scale_result(result))
         }
         DialogType::Forms => {
-            let mut builder = forms();
+            let mut builder = forms().ok_label(&ok_label).cancel_label(&cancel_label);
             if !title.is_empty() {
                 builder = builder.title(&title);
             }

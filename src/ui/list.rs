@@ -87,6 +87,8 @@ pub struct ListBuilder {
     width: Option<u32>,
     height: Option<u32>,
     colors: Option<&'static Colors>,
+    ok_label: Option<String>,
+    cancel_label: Option<String>,
     timeout: Option<u32>,
 }
 
@@ -103,6 +105,8 @@ impl ListBuilder {
             width: None,
             height: None,
             colors: None,
+            ok_label: None,
+            cancel_label: None,
             timeout: None,
         }
     }
@@ -156,6 +160,18 @@ impl ListBuilder {
     /// Close the dialog on its own after `seconds`, reporting a timeout.
     pub fn timeout(mut self, seconds: u32) -> Self {
         self.timeout = Some(seconds);
+        self
+    }
+
+    /// Replace the label of the OK button. An empty label keeps the default.
+    pub fn ok_label(mut self, label: &str) -> Self {
+        self.ok_label = (!label.is_empty()).then(|| label.to_string());
+        self
+    }
+
+    /// Replace the label of the Cancel button. An empty label keeps the default.
+    pub fn cancel_label(mut self, label: &str) -> Self {
+        self.cancel_label = (!label.is_empty()).then(|| label.to_string());
         self
     }
 
@@ -401,8 +417,12 @@ impl ListBuilder {
             + (num_gaps as u32 * column_gap);
 
         // Create buttons at physical scale
-        let mut ok_button = Button::new("OK", &font, scale);
-        let mut cancel_button = Button::new("Cancel", &font, scale);
+        let mut ok_button = Button::new(self.ok_label.as_deref().unwrap_or("OK"), &font, scale);
+        let mut cancel_button = Button::new(
+            self.cancel_label.as_deref().unwrap_or("Cancel"),
+            &font,
+            scale,
+        );
 
         // Layout in physical coordinates
         let mut y = padding as i32;
@@ -1560,10 +1580,44 @@ mod tests {
     use crate::{
         backend::{
             ScrollDirection,
-            scripted::{key, move_to, press, release, script},
+            scripted::{first_frame, key, move_to, press, release, script},
         },
         ui::{KEY_DOWN, KEY_RETURN},
     };
+
+    #[test]
+    fn labels_replace_ok_and_cancel() {
+        let plain = first_frame(|| {
+            ListBuilder::new()
+                .column("N")
+                .row(vec!["a".to_string()])
+                .show()
+        });
+        let ok = first_frame(|| {
+            ListBuilder::new()
+                .column("N")
+                .row(vec!["a".to_string()])
+                .ok_label("Go")
+                .show()
+        });
+        let cancel = first_frame(|| {
+            ListBuilder::new()
+                .column("N")
+                .row(vec!["a".to_string()])
+                .cancel_label("Stop")
+                .show()
+        });
+        let empty = first_frame(|| {
+            ListBuilder::new()
+                .column("N")
+                .row(vec!["a".to_string()])
+                .ok_label("")
+                .show()
+        });
+        assert_ne!(plain, ok);
+        assert_ne!(plain, cancel);
+        assert_eq!(plain, empty);
+    }
 
     #[test]
     fn queued_keys_all_move_the_selection() {

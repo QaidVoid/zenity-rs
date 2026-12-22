@@ -79,6 +79,8 @@ pub struct TextInfoBuilder {
     width: Option<u32>,
     height: Option<u32>,
     colors: Option<&'static Colors>,
+    ok_label: Option<String>,
+    cancel_label: Option<String>,
     auto_scroll: bool,
     timeout: Option<u32>,
 }
@@ -92,6 +94,8 @@ impl TextInfoBuilder {
             width: None,
             height: None,
             colors: None,
+            ok_label: None,
+            cancel_label: None,
             auto_scroll: false,
             timeout: None,
         }
@@ -123,6 +127,18 @@ impl TextInfoBuilder {
     /// Close the dialog on its own after `seconds`, reporting a timeout.
     pub fn timeout(mut self, seconds: u32) -> Self {
         self.timeout = Some(seconds);
+        self
+    }
+
+    /// Replace the label of the OK button. An empty label keeps the default.
+    pub fn ok_label(mut self, label: &str) -> Self {
+        self.ok_label = (!label.is_empty()).then(|| label.to_string());
+        self
+    }
+
+    /// Replace the label of the Cancel button. An empty label keeps the default.
+    pub fn cancel_label(mut self, label: &str) -> Self {
+        self.cancel_label = (!label.is_empty()).then(|| label.to_string());
         self
     }
 
@@ -176,8 +192,12 @@ impl TextInfoBuilder {
         let checkbox_size = (BASE_CHECKBOX_SIZE as f32 * scale) as u32;
 
         // Create buttons at physical scale
-        let mut ok_button = Button::new("OK", &font, scale);
-        let mut cancel_button = Button::new("Cancel", &font, scale);
+        let mut ok_button = Button::new(self.ok_label.as_deref().unwrap_or("OK"), &font, scale);
+        let mut cancel_button = Button::new(
+            self.cancel_label.as_deref().unwrap_or("Cancel"),
+            &font,
+            scale,
+        );
 
         // Layout calculation
         let title_height = if self.title.is_empty() {
@@ -852,6 +872,42 @@ fn wrap_line(font: &Font, line: &str, max_width: u32, out: &mut Vec<String>) {
 #[cfg(test)]
 mod tests {
     use std::time::{Duration, Instant};
+
+    use crate::backend::scripted::first_frame;
+
+    #[test]
+    fn labels_replace_ok_and_cancel() {
+        let path =
+            std::env::temp_dir().join(format!("zenity-rs-text-info-labels-{}", std::process::id()));
+        std::fs::write(&path, "text").unwrap();
+        let plain = first_frame(|| {
+            TextInfoBuilder::new()
+                .filename(path.to_str().unwrap())
+                .show()
+        });
+        let ok = first_frame(|| {
+            TextInfoBuilder::new()
+                .filename(path.to_str().unwrap())
+                .ok_label("Go")
+                .show()
+        });
+        let cancel = first_frame(|| {
+            TextInfoBuilder::new()
+                .filename(path.to_str().unwrap())
+                .cancel_label("Stop")
+                .show()
+        });
+        let empty = first_frame(|| {
+            TextInfoBuilder::new()
+                .filename(path.to_str().unwrap())
+                .ok_label("")
+                .show()
+        });
+        std::fs::remove_file(path).unwrap();
+        assert_ne!(plain, ok);
+        assert_ne!(plain, cancel);
+        assert_eq!(plain, empty);
+    }
 
     use super::*;
     use crate::{

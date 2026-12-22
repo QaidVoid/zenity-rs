@@ -49,6 +49,8 @@ pub struct EntryBuilder {
     width: Option<u32>,
     height: Option<u32>,
     colors: Option<&'static Colors>,
+    ok_label: Option<String>,
+    cancel_label: Option<String>,
     timeout: Option<u32>,
 }
 
@@ -62,6 +64,8 @@ impl EntryBuilder {
             width: None,
             height: None,
             colors: None,
+            ok_label: None,
+            cancel_label: None,
             timeout: None,
         }
     }
@@ -89,6 +93,18 @@ impl EntryBuilder {
     /// Close the dialog on its own after `seconds`, reporting a timeout.
     pub fn timeout(mut self, seconds: u32) -> Self {
         self.timeout = Some(seconds);
+        self
+    }
+
+    /// Replace the label of the OK button. An empty label keeps the default.
+    pub fn ok_label(mut self, label: &str) -> Self {
+        self.ok_label = (!label.is_empty()).then(|| label.to_string());
+        self
+    }
+
+    /// Replace the label of the Cancel button. An empty label keeps the default.
+    pub fn cancel_label(mut self, label: &str) -> Self {
+        self.cancel_label = (!label.is_empty()).then(|| label.to_string());
         self
     }
 
@@ -123,7 +139,11 @@ impl EntryBuilder {
         };
         let temp_input = TextInput::new(BASE_INPUT_WIDTH);
 
-        let logical_buttons_width = ok_cancel_logical_width(&temp_font);
+        let logical_buttons_width = ok_cancel_logical_width(
+            &temp_font,
+            self.ok_label.as_deref().unwrap_or("OK"),
+            self.cancel_label.as_deref().unwrap_or("Cancel"),
+        );
         let logical_content_width = BASE_INPUT_WIDTH.max(logical_buttons_width);
         let calc_width = logical_content_width + BASE_PADDING * 2;
         let calc_height = BASE_PADDING * 3
@@ -162,8 +182,12 @@ impl EntryBuilder {
         let input_width = physical_width - (padding * 2);
 
         // Create buttons at physical scale
-        let mut ok_button = Button::new("OK", &font, scale);
-        let mut cancel_button = Button::new("Cancel", &font, scale);
+        let mut ok_button = Button::new(self.ok_label.as_deref().unwrap_or("OK"), &font, scale);
+        let mut cancel_button = Button::new(
+            self.cancel_label.as_deref().unwrap_or("Cancel"),
+            &font,
+            scale,
+        );
 
         // Create text input at physical scale
         let mut input = TextInput::new(input_width)
@@ -420,10 +444,21 @@ mod tests {
     use crate::{
         backend::{
             WindowEvent,
-            scripted::{key, script},
+            scripted::{first_frame, key, script},
         },
         ui::{KEY_ESCAPE, KEY_RETURN},
     };
+
+    #[test]
+    fn labels_replace_ok_and_cancel() {
+        let plain = first_frame(|| EntryBuilder::new().show());
+        let ok = first_frame(|| EntryBuilder::new().ok_label("Go").show());
+        let cancel = first_frame(|| EntryBuilder::new().cancel_label("Stop").show());
+        let empty = first_frame(|| EntryBuilder::new().ok_label("").show());
+        assert_ne!(plain, ok);
+        assert_ne!(plain, cancel);
+        assert_eq!(plain, empty);
+    }
 
     #[test]
     fn queued_escape_is_not_dropped() {

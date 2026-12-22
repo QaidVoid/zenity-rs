@@ -9,6 +9,7 @@ use crate::{error::Error, render::Canvas};
 thread_local! {
     static NEXT: RefCell<VecDeque<VecDeque<Vec<WindowEvent>>>> =
         const { RefCell::new(VecDeque::new()) };
+    static FRAME: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
 }
 
 /// Queues a window that replays `batches`. Windows opened on this thread
@@ -19,6 +20,14 @@ thread_local! {
 /// batch is consumed the window reports a close request.
 pub(crate) fn script(batches: Vec<Vec<WindowEvent>>) {
     NEXT.with(|next| next.borrow_mut().push_back(batches.into()));
+}
+
+/// Shows a dialog with no input and returns the pixels of the last full
+/// frame it drew.
+pub(crate) fn first_frame<T>(show: impl FnOnce() -> Result<T, Error>) -> Vec<u8> {
+    script(Vec::new());
+    show().unwrap();
+    FRAME.with(|frame| std::mem::take(&mut *frame.borrow_mut()))
 }
 
 /// Takes the next window queued by [`script`], if any.
@@ -80,7 +89,8 @@ impl Window for ScriptedWindow {
         Ok(())
     }
 
-    fn set_contents(&mut self, _: &Canvas) -> Result<(), Error> {
+    fn set_contents(&mut self, canvas: &Canvas) -> Result<(), Error> {
+        FRAME.with(|frame| *frame.borrow_mut() = canvas.pixels().to_vec());
         Ok(())
     }
 

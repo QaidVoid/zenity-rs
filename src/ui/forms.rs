@@ -77,6 +77,8 @@ pub struct FormsBuilder {
     width: Option<u32>,
     height: Option<u32>,
     colors: Option<&'static Colors>,
+    ok_label: Option<String>,
+    cancel_label: Option<String>,
     timeout: Option<u32>,
 }
 
@@ -90,6 +92,8 @@ impl FormsBuilder {
             width: None,
             height: None,
             colors: None,
+            ok_label: None,
+            cancel_label: None,
             timeout: None,
         }
     }
@@ -128,6 +132,18 @@ impl FormsBuilder {
         self
     }
 
+    /// Replace the label of the OK button. An empty label keeps the default.
+    pub fn ok_label(mut self, label: &str) -> Self {
+        self.ok_label = (!label.is_empty()).then(|| label.to_string());
+        self
+    }
+
+    /// Replace the label of the Cancel button. An empty label keeps the default.
+    pub fn cancel_label(mut self, label: &str) -> Self {
+        self.cancel_label = (!label.is_empty()).then(|| label.to_string());
+        self
+    }
+
     pub fn colors(mut self, colors: &'static Colors) -> Self {
         self.colors = Some(colors);
         self
@@ -162,7 +178,11 @@ impl FormsBuilder {
             0
         };
 
-        let logical_buttons_width = ok_cancel_logical_width(&temp_font);
+        let logical_buttons_width = ok_cancel_logical_width(
+            &temp_font,
+            self.ok_label.as_deref().unwrap_or("OK"),
+            self.cancel_label.as_deref().unwrap_or("Cancel"),
+        );
         let logical_content_width =
             (BASE_LABEL_WIDTH + BASE_INPUT_WIDTH + BASE_LABEL_GAP).max(logical_buttons_width);
         let calc_width = (logical_content_width + BASE_PADDING * 2).max(BASE_MIN_WIDTH);
@@ -205,8 +225,12 @@ impl FormsBuilder {
         let input_width = (BASE_INPUT_WIDTH as f32 * scale) as u32;
 
         // Create buttons at physical scale
-        let mut ok_button = Button::new("OK", &font, scale);
-        let mut cancel_button = Button::new("Cancel", &font, scale);
+        let mut ok_button = Button::new(self.ok_label.as_deref().unwrap_or("OK"), &font, scale);
+        let mut cancel_button = Button::new(
+            self.cancel_label.as_deref().unwrap_or("Cancel"),
+            &font,
+            scale,
+        );
 
         // Render prompt text at physical scale (wrapped to fit)
         let prompt_canvas = if !self.text.is_empty() {
@@ -550,10 +574,26 @@ mod tests {
     use crate::{
         backend::{
             WindowEvent,
-            scripted::{key, script},
+            scripted::{first_frame, key, script},
         },
         ui::{KEY_RETURN, KEY_TAB},
     };
+
+    #[test]
+    fn labels_replace_ok_and_cancel() {
+        let plain = first_frame(|| FormsBuilder::new().add_entry("Name").show());
+        let ok = first_frame(|| FormsBuilder::new().add_entry("Name").ok_label("Go").show());
+        let cancel = first_frame(|| {
+            FormsBuilder::new()
+                .add_entry("Name")
+                .cancel_label("Stop")
+                .show()
+        });
+        let empty = first_frame(|| FormsBuilder::new().add_entry("Name").ok_label("").show());
+        assert_ne!(plain, ok);
+        assert_ne!(plain, cancel);
+        assert_eq!(plain, empty);
+    }
 
     #[test]
     fn queued_tab_moves_typing_to_the_next_field() {
