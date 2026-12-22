@@ -5,6 +5,8 @@ pub(crate) mod wayland;
 #[cfg(feature = "x11")]
 pub(crate) mod x11;
 
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+
 use bitflags::bitflags;
 
 #[cfg(not(any(feature = "x11", feature = "wayland")))]
@@ -14,6 +16,38 @@ use crate::{error::Error, render::Canvas};
 
 /// Default scale factor for rendering
 pub(crate) const DEFAULT_SCALE: f32 = 1.0;
+
+static PARENT_WINDOW: AtomicU32 = AtomicU32::new(0);
+static MODAL: AtomicBool = AtomicBool::new(false);
+
+/// Makes dialog windows transient for an X11 window, like zenity's `--attach`.
+///
+/// The window manager then keeps the dialog above that window. Wayland has no
+/// global window IDs, so the Wayland backend ignores it. It is read when each
+/// dialog window is created, so set it before showing one.
+pub fn set_parent_window(xid: u32) {
+    PARENT_WINDOW.store(xid, Ordering::Relaxed);
+}
+
+/// Marks dialog windows as modal on X11, like zenity's `--modal`.
+///
+/// The window manager then keeps the dialog above its parent window, or above
+/// the rest of its application when no parent is set. The Wayland backend
+/// ignores it. It is read when each dialog window is created, so set it before
+/// showing one.
+pub fn set_modal(modal: bool) {
+    MODAL.store(modal, Ordering::Relaxed);
+}
+
+#[cfg(feature = "x11")]
+fn parent_window() -> Option<u32> {
+    Some(PARENT_WINDOW.load(Ordering::Relaxed)).filter(|&xid| xid != 0)
+}
+
+#[cfg(feature = "x11")]
+fn modal() -> bool {
+    MODAL.load(Ordering::Relaxed)
+}
 
 /// Trait for connecting to a display server.
 pub(crate) trait DisplayConnection: Sized {

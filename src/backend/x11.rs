@@ -40,6 +40,8 @@ x11rb::atom_manager! {
         _NET_WM_NAME,
         _NET_WM_WINDOW_TYPE,
         _NET_WM_WINDOW_TYPE_DIALOG,
+        _NET_WM_STATE,
+        _NET_WM_STATE_MODAL,
 
         _NET_WM_MOVERESIZE,
 
@@ -422,8 +424,27 @@ impl X11Window {
         let wm_class = crate::app_id::wm_class();
         win.set_class(&wm_class)?;
         win.set_window_type(WindowType::Dialog)?;
+        if let Some(parent) = super::parent_window() {
+            win.set_transient_for(parent)?;
+        }
+        if super::modal() {
+            win.set_modal()?;
+        }
 
         Ok(win)
+    }
+
+    fn set_transient_for(&self, parent: xproto::Window) -> Result<(), Error> {
+        self.conn
+            .change_property32(
+                PropMode::REPLACE,
+                self.window,
+                AtomEnum::WM_TRANSIENT_FOR,
+                AtomEnum::WINDOW,
+                &[parent],
+            )?
+            .check()?;
+        Ok(())
     }
 
     fn set_class(&self, cls: &[u8]) -> Result<(), Error> {
@@ -434,6 +455,19 @@ impl X11Window {
                 AtomEnum::WM_CLASS,
                 AtomEnum::STRING,
                 cls,
+            )?
+            .check()?;
+        Ok(())
+    }
+
+    fn set_modal(&self) -> Result<(), Error> {
+        self.conn
+            .change_property32(
+                PropMode::REPLACE,
+                self.window,
+                self.atoms._NET_WM_STATE,
+                AtomEnum::ATOM,
+                &[self.atoms._NET_WM_STATE_MODAL],
             )?
             .check()?;
         Ok(())
