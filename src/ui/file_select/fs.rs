@@ -496,6 +496,34 @@ impl Browser {
         self.reload(search);
     }
 
+    /// Replaces the selection with the row after the last selected one, or
+    /// before the first when moving up, scrolling it into view. With nothing
+    /// selected it lands on the first row.
+    pub(super) fn step_selection(&mut self, down: bool, visible_items: usize) {
+        let Some(last) = self.filtered_entries.len().checked_sub(1) else {
+            return;
+        };
+        let selected = self
+            .filtered_entries
+            .iter()
+            .enumerate()
+            .filter(|(_, e)| self.selected_indices.contains(e))
+            .map(|(pos, _)| pos);
+        let target = if down {
+            selected.max().map_or(0, |pos| (pos + 1).min(last))
+        } else {
+            selected.min().map_or(0, |pos| pos.saturating_sub(1))
+        };
+
+        self.selected_indices.clear();
+        self.selected_indices.insert(self.filtered_entries[target]);
+        if target < self.scroll_offset {
+            self.scroll_offset = target;
+        } else if target >= self.scroll_offset + visible_items {
+            self.scroll_offset = target + 1 - visible_items;
+        }
+    }
+
     /// Steps back through history, if there is anywhere to go.
     pub(super) fn go_back(&mut self, search: &str) {
         if self.can_go_back() {
