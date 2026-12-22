@@ -841,17 +841,8 @@ impl FileSelectBuilder {
                             && mouse_y < list_y + list_h as i32
                             && !browser.filtered_entries.is_empty();
 
-                        if popup_hover.is_none()
-                            && mouse_x >= main_x
-                            && mouse_x < scrollbar_x
-                            && mouse_y >= list_y
-                            && mouse_y < list_y + list_h as i32
-                        {
-                            let rel_y = (mouse_y - list_y) as usize;
-                            let idx = browser.scroll_offset + rel_y / item_height as usize;
-                            if idx < browser.filtered_entries.len() {
-                                hovered_entry = Some(browser.filtered_entries[idx]);
-                            }
+                        if popup_hover.is_none() {
+                            hovered_entry = entry_at(&layout, &browser, mouse_x, mouse_y);
                         }
 
                         if old_sidebar != hovered_sidebar
@@ -1007,7 +998,7 @@ impl FileSelectBuilder {
                         }
 
                         // File list click
-                        if let Some(ei) = hovered_entry {
+                        if let Some(ei) = entry_at(&layout, &browser, mouse_x, mouse_y) {
                             let reclicked = browser.selected_indices.contains(&ei);
                             let entry = &browser.all_entries[ei];
                             let double_clicked =
@@ -1016,9 +1007,6 @@ impl FileSelectBuilder {
                                 });
                             last_row_click =
                                 (!double_clicked).then(|| (entry.path.clone(), Instant::now()));
-                            // A double-click always opens a directory. Clicking an
-                            // already selected one also opens it, except in multiple
-                            // directory mode where that click toggles the selection.
                             let open_dir = entry.is_dir
                                 && (double_clicked
                                     || (reclicked
@@ -1668,6 +1656,10 @@ impl FileSelectBuilder {
                 needs_redraw |= cancel_button.process_event(&ev);
             }
 
+            if needs_redraw && hovered_entry.is_some() {
+                hovered_entry = entry_at(&layout, &browser, mouse_x, mouse_y);
+            }
+
             if needs_redraw {
                 let sig = ChromeSig {
                     dir: browser.current_dir.to_path_buf(),
@@ -1747,6 +1739,16 @@ impl FileSelectBuilder {
     }
 }
 
+/// The entry drawn under a point, as an index into `all_entries`. Derived
+/// from the current listing and scroll, so it never outlives a navigation.
+fn entry_at(layout: &Layout, browser: &Browser, mx: i32, my: i32) -> Option<usize> {
+    let row = layout.list_row_at(mx, my)?;
+    browser
+        .filtered_entries
+        .get(browser.scroll_offset + row)
+        .copied()
+}
+
 impl Default for FileSelectBuilder {
     fn default() -> Self {
         Self::new()
@@ -1756,3 +1758,113 @@ impl Default for FileSelectBuilder {
 // Helper types and functions
 
 const POPUP_ITEM_HEIGHT: i32 = 26;
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+
+    use super::*;
+    use crate::backend::{
+        ScrollDirection,
+        scripted::{key, move_to, press, release, script},
+    };
+
+    /// A fresh directory under the system temp dir, unique per test.
+    fn temp_dir(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("zenity-rs-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    /// Fills `dir` with `count` empty files named `f00`, `f01`, ...
+    fn fill(dir: &Path, count: usize) {
+        for i in 0..count {
+            fs::write(dir.join(format!("f{i:02}")), "").unwrap();
+        }
+    }
+
+    /// The centre of visible list row `row` at scale 1.0.
+    fn row_point(row: u32) -> (i32, i32) {
+        let x = BASE_PADDING + BASE_SIDEBAR_WIDTH + BASE_CONTENT_GAP + 40;
+        let y = BASE_PADDING
+            + BASE_TOOLBAR_HEIGHT
+            + BASE_CONTENT_GAP
+            + BASE_PATH_BAR_HEIGHT
+            + BASE_COLUMN_HEADER_HEIGHT
+            + BASE_ITEM_HEIGHT * row
+            + BASE_ITEM_HEIGHT / 2;
+        (x as i32, y as i32)
+    }
+
+    fn scroll_down() -> Vec<WindowEvent> {
+        vec![WindowEvent::Scroll(ScrollDirection::Down)]
+    }
+
+    #[test]
+    fn click_after_leaving_a_long_listing_does_not_panic() {
+        let root = temp_dir("stale-hover");
+        let long = root.join("long");
+        fs::create_dir(&long).unwrap();
+        fill(&long, 40);
+
+        let (x, y) = row_point(9);
+        let mut batches = vec![vec![move_to(x, y)]];
+        batches.extend(std::iter::repeat_n(scroll_down(), 5));
+        batches.push(vec![move_to(x, y + 1)]);
+        batches.push(vec![key(KEY_BACKSPACE)]);
+        batches.push(vec![press()]);
+        batches.push(vec![release()]);
+        script(batches);
+
+        let result = FileSelectBuilder::new().start_path(&long).show().unwrap();
+        assert!(matches!(result, FileSelectResult::Closed));
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn click_after_scrolling_picks_the_row_under_the_pointer() {
+        let dir = temp_dir("scroll-click");
+        fill(&dir, 40);
+
+        let (x, y) = row_point(2);
+        script(vec![
+            vec![move_to(x, y)],
+            scroll_down(),
+            vec![press()],
+            vec![release()],
+            vec![key(KEY_RETURN)],
+        ]);
+
+        let result = FileSelectBuilder::new().start_path(&dir).show().unwrap();
+        let FileSelectResult::Selected(path) = result else {
+            panic!("expected a selection, got {result:?}");
+        };
+        assert_eq!(path, dir.join("f04"));
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn click_below_the_last_whole_row_selects_nothing() {
+        let dir = temp_dir("partial-row");
+        fill(&dir, 40);
+
+        let (x, _) = row_point(0);
+        let list_bottom = BASE_PADDING
+            + BASE_TOOLBAR_HEIGHT
+            + BASE_CONTENT_GAP
+            + BASE_PATH_BAR_HEIGHT
+            + BASE_COLUMN_HEADER_HEIGHT
+            + BASE_ITEM_HEIGHT * 10;
+        script(vec![
+            vec![move_to(x, list_bottom as i32 + 1)],
+            vec![press()],
+            vec![release()],
+            vec![key(KEY_RETURN)],
+        ]);
+
+        let result = FileSelectBuilder::new().start_path(&dir).show().unwrap();
+        assert!(matches!(result, FileSelectResult::Closed));
+        fs::remove_dir_all(dir).unwrap();
+    }
+}

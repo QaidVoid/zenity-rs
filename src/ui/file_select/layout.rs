@@ -69,6 +69,18 @@ impl Layout {
         Some((x, self.list_y as f32 + thumb.offset, w, thumb.len))
     }
 
+    /// The drawn file-list row under a point, counted from the top of the
+    /// visible list. The scrollbar gutter and the partial strip below the
+    /// last whole row belong to no row.
+    pub(super) fn list_row_at(&self, mx: i32, my: i32) -> Option<usize> {
+        let right = self.main_x + self.main_w as i32 - self.scrollbar_gutter as i32;
+        if mx < self.main_x || mx >= right || my < self.list_y {
+            return None;
+        }
+        let row = (my - self.list_y) as usize / self.item_height as usize;
+        (row < self.visible_items).then_some(row)
+    }
+
     /// The sidebar row under a point, ignoring section headers.
     pub(super) fn sidebar_row_at(&self, mx: i32, my: i32) -> Option<SidebarRow> {
         if mx < self.sidebar_x || mx >= self.sidebar_x + self.sidebar_width as i32 {

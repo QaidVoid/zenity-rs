@@ -1,3 +1,5 @@
+#[cfg(test)]
+pub(crate) mod scripted;
 #[cfg(feature = "wayland")]
 pub(crate) mod wayland;
 #[cfg(feature = "x11")]
@@ -113,6 +115,8 @@ pub(crate) enum AnyWindow {
     X11(Box<x11::X11Window>),
     #[cfg(feature = "wayland")]
     Wayland(Box<wayland::WaylandWindow>),
+    #[cfg(test)]
+    Scripted(Box<scripted::ScriptedWindow>),
 }
 
 impl Window for AnyWindow {
@@ -122,6 +126,8 @@ impl Window for AnyWindow {
             AnyWindow::X11(w) => w.set_title(title),
             #[cfg(feature = "wayland")]
             AnyWindow::Wayland(w) => w.set_title(title),
+            #[cfg(test)]
+            AnyWindow::Scripted(w) => w.set_title(title),
         }
     }
 
@@ -131,6 +137,8 @@ impl Window for AnyWindow {
             AnyWindow::X11(w) => w.set_contents(canvas),
             #[cfg(feature = "wayland")]
             AnyWindow::Wayland(w) => w.set_contents(canvas),
+            #[cfg(test)]
+            AnyWindow::Scripted(w) => w.set_contents(canvas),
         }
     }
 
@@ -144,6 +152,8 @@ impl Window for AnyWindow {
             AnyWindow::X11(w) => w.set_contents_rects(canvas, rects),
             #[cfg(feature = "wayland")]
             AnyWindow::Wayland(w) => w.set_contents_rects(canvas, rects),
+            #[cfg(test)]
+            AnyWindow::Scripted(w) => w.set_contents_rects(canvas, rects),
         }
     }
 
@@ -153,6 +163,8 @@ impl Window for AnyWindow {
             AnyWindow::X11(w) => w.show(),
             #[cfg(feature = "wayland")]
             AnyWindow::Wayland(w) => w.show(),
+            #[cfg(test)]
+            AnyWindow::Scripted(w) => w.show(),
         }
     }
 
@@ -162,6 +174,8 @@ impl Window for AnyWindow {
             AnyWindow::X11(w) => w.wait_for_event(),
             #[cfg(feature = "wayland")]
             AnyWindow::Wayland(w) => w.wait_for_event(),
+            #[cfg(test)]
+            AnyWindow::Scripted(w) => w.wait_for_event(),
         }
     }
 
@@ -171,6 +185,8 @@ impl Window for AnyWindow {
             AnyWindow::X11(w) => w.poll_for_event(),
             #[cfg(feature = "wayland")]
             AnyWindow::Wayland(w) => w.poll_for_event(),
+            #[cfg(test)]
+            AnyWindow::Scripted(w) => w.poll_for_event(),
         }
     }
 
@@ -180,6 +196,8 @@ impl Window for AnyWindow {
             AnyWindow::X11(w) => w.start_drag(),
             #[cfg(feature = "wayland")]
             AnyWindow::Wayland(w) => w.start_drag(),
+            #[cfg(test)]
+            AnyWindow::Scripted(w) => w.start_drag(),
         }
     }
 
@@ -189,6 +207,8 @@ impl Window for AnyWindow {
             AnyWindow::X11(w) => w.scale_factor(),
             #[cfg(feature = "wayland")]
             AnyWindow::Wayland(w) => w.scale_factor(),
+            #[cfg(test)]
+            AnyWindow::Scripted(w) => w.scale_factor(),
         }
     }
 
@@ -198,6 +218,8 @@ impl Window for AnyWindow {
             AnyWindow::X11(w) => w.set_cursor(shape),
             #[cfg(feature = "wayland")]
             AnyWindow::Wayland(w) => w.set_cursor(shape),
+            #[cfg(test)]
+            AnyWindow::Scripted(w) => w.set_cursor(shape),
         }
     }
 }
@@ -205,6 +227,14 @@ impl Window for AnyWindow {
 /// Creates a window using the best available backend.
 /// Prefers Wayland, falls back to X11.
 pub(crate) fn create_window(width: u16, height: u16) -> Result<AnyWindow, Error> {
+    #[cfg(test)]
+    if let Some(window) = scripted::take() {
+        return Ok(AnyWindow::Scripted(Box::new(window)));
+    }
+    if cfg!(test) {
+        return Err(Error::NoDisplay);
+    }
+
     #[cfg(feature = "wayland")]
     if let Some(window) = try_wayland(width, height) {
         return Ok(window);
