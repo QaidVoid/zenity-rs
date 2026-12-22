@@ -300,6 +300,8 @@ impl MessageBuilder {
             .timeout
             .map(|secs| Instant::now() + Duration::from_secs(secs as u64));
 
+        let mut queued = None;
+        let mut redraw_pending = false;
         loop {
             // Check timeout
             if let Some(deadline) = deadline
@@ -309,7 +311,9 @@ impl MessageBuilder {
             }
 
             // Get event (use polling with sleep if timeout is set)
-            let event = if deadline.is_some() {
+            let event = if let Some(event) = queued.take() {
+                event
+            } else if deadline.is_some() {
                 match window.poll_for_event()? {
                     Some(e) => e,
                     None => {
@@ -383,25 +387,10 @@ impl MessageBuilder {
             }
 
             // Batch process pending events
-            while let Some(event) = window.poll_for_event()? {
-                match &event {
-                    WindowEvent::CloseRequested => {
-                        return Ok(DialogResult::Closed);
-                    }
-                    _ => {
-                        for (i, button) in buttons.iter_mut().enumerate() {
-                            if button.process_event(&event) {
-                                needs_redraw = true;
-                            }
-                            if button.was_clicked() {
-                                return Ok(DialogResult::Button(original_index[i]));
-                            }
-                        }
-                    }
-                }
-            }
-
-            if needs_redraw {
+            queued = window.poll_for_event()?;
+            redraw_pending |= needs_redraw;
+            if redraw_pending && queued.is_none() {
+                redraw_pending = false;
                 draw_dialog(
                     &mut canvas,
                     colors,
@@ -599,5 +588,25 @@ fn point_in_triangle(
 impl Default for MessageBuilder {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        backend::scripted::{key, move_to, script},
+        ui::KEY_RETURN,
+    };
+
+    #[test]
+    fn queued_return_activates_the_first_button() {
+        script(vec![vec![move_to(1, 1), key(KEY_RETURN)]]);
+        let result = MessageBuilder::new()
+            .text("Proceed?")
+            .buttons(ButtonPreset::YesNo)
+            .show()
+            .unwrap();
+        assert!(matches!(result, DialogResult::Button(0)));
     }
 }

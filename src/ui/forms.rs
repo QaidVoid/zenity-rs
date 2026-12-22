@@ -356,6 +356,8 @@ impl FormsBuilder {
             .timeout
             .map(|secs| Instant::now() + Duration::from_secs(secs as u64));
 
+        let mut queued = None;
+        let mut redraw_pending = false;
         loop {
             if let Some(deadline) = deadline
                 && Instant::now() >= deadline
@@ -363,7 +365,9 @@ impl FormsBuilder {
                 return Ok(FormsResult::Timeout);
             }
 
-            let event = if deadline.is_some() {
+            let event = if let Some(event) = queued.take() {
+                event
+            } else if deadline.is_some() {
                 match window.poll_for_event()? {
                     Some(e) => e,
                     None => {
@@ -508,27 +512,10 @@ impl FormsBuilder {
             }
 
             // Batch process pending events
-            while let Some(ev) = window.poll_for_event()? {
-                match &ev {
-                    WindowEvent::CloseRequested => return Ok(FormsResult::Closed),
-                    _ => {
-                        if inputs[focused_index].process_event(&ev) {
-                            needs_redraw = true;
-                        }
-                        if inputs[focused_index].was_submitted() {
-                            let values: Vec<String> = inputs
-                                .iter()
-                                .map(|input| input.text().to_string())
-                                .collect();
-                            return Ok(FormsResult::Values(values));
-                        }
-                        needs_redraw |= ok_button.process_event(&ev);
-                        needs_redraw |= cancel_button.process_event(&ev);
-                    }
-                }
-            }
-
-            if needs_redraw {
+            queued = window.poll_for_event()?;
+            redraw_pending |= needs_redraw;
+            if redraw_pending && queued.is_none() {
+                redraw_pending = false;
                 draw(
                     &mut canvas,
                     colors,
@@ -554,5 +541,36 @@ impl FormsBuilder {
 impl Default for FormsBuilder {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        backend::{
+            WindowEvent,
+            scripted::{key, script},
+        },
+        ui::{KEY_RETURN, KEY_TAB},
+    };
+
+    #[test]
+    fn queued_tab_moves_typing_to_the_next_field() {
+        script(vec![vec![
+            WindowEvent::TextInput('a'),
+            key(KEY_TAB),
+            WindowEvent::TextInput('b'),
+            key(KEY_RETURN),
+        ]]);
+        let result = FormsBuilder::new()
+            .add_entry("First")
+            .add_entry("Second")
+            .show()
+            .unwrap();
+        let FormsResult::Values(values) = result else {
+            panic!("expected values, got {result:?}");
+        };
+        assert_eq!(values, ["a", "b"]);
     }
 }

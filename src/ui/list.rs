@@ -834,9 +834,10 @@ impl ListBuilder {
         window.set_contents(&canvas)?;
         window.show()?;
 
-        // Dirty-region tracking flags. `full_redraw` persists across iterations
-        // (set by RedrawRequested); the list/button flags are reset each iteration.
         let mut full_redraw = false;
+        let mut needs_redraw = false;
+        let mut buttons_dirty = false;
+        let mut queued = None;
 
         let header_height_px = if show_header { row_height + 1 } else { 0 };
         let data_y = list_y + header_height_px as i32;
@@ -857,7 +858,9 @@ impl ListBuilder {
                 return Ok(ListResult::Timeout);
             }
 
-            let event = if deadline.is_some() {
+            let event = if let Some(event) = queued.take() {
+                event
+            } else if deadline.is_some() {
                 match window.poll_for_event()? {
                     Some(e) => e,
                     None => {
@@ -868,8 +871,6 @@ impl ListBuilder {
             } else {
                 window.wait_for_event()?
             };
-            let mut needs_redraw = false;
-            let mut buttons_dirty = false;
 
             match &event {
                 WindowEvent::CloseRequested => return Ok(ListResult::Closed),
@@ -1284,75 +1285,10 @@ impl ListBuilder {
                 return Ok(ListResult::Cancelled);
             }
 
-            while let Some(ev) = window.poll_for_event()? {
-                match &ev {
-                    WindowEvent::CloseRequested => {
-                        return Ok(ListResult::Closed);
-                    }
-                    WindowEvent::CursorEnter(pos) | WindowEvent::CursorMove(pos) => {
-                        last_cursor_pos = Some((pos.x as i32, pos.y as i32));
-                    }
-                    WindowEvent::ButtonPress(button, _modifiers)
-                        if *button == MouseButton::Left =>
-                    {
-                        if let Some((mx, my)) = last_cursor_pos {
-                            let list_mx = mx - list_x;
-                            let list_my = my - list_y;
-
-                            let v_scrollbar_width = if v_scrollbar_hovered {
-                                12.0 * scale
-                            } else {
-                                8.0 * scale
-                            };
-                            let (sb_y, sb_h) = v_track(list_h, row_height, show_header);
-                            if list_mx >= list_w as i32 - v_scrollbar_width as i32
-                                && let Some(thumb) = Thumb::new(
-                                    sb_h,
-                                    data_visible as f32,
-                                    rows.len() as f32,
-                                    scroll_offset as f32,
-                                    BASE_MIN_THUMB * scale,
-                                )
-                                && thumb.contains(list_my as f32 - sb_y)
-                            {
-                                v_thumb_drag = true;
-                                v_thumb_drag_offset = Some(list_my - (sb_y + thumb.offset) as i32);
-                            }
-
-                            let h_scrollbar_width = if h_scrollbar_hovered {
-                                12.0 * scale
-                            } else {
-                                8.0 * scale
-                            };
-                            if list_my >= list_h as i32 - h_scrollbar_width as i32
-                                && let Some(thumb) = Thumb::new(
-                                    list_w as f32,
-                                    list_w as f32,
-                                    total_content_width as f32,
-                                    h_scroll_offset as f32,
-                                    BASE_MIN_THUMB * scale,
-                                )
-                                && thumb.contains(list_mx as f32)
-                            {
-                                h_thumb_drag = true;
-                                h_thumb_drag_offset = Some(list_mx - thumb.offset as i32);
-                            }
-                        }
-                    }
-                    WindowEvent::ButtonRelease(_, _) => {
-                        v_thumb_drag = false;
-                        h_thumb_drag = false;
-                        v_thumb_drag_offset = None;
-                        h_thumb_drag_offset = None;
-                    }
-                    _ => {}
-                }
-
-                buttons_dirty |= ok_button.process_event(&ev);
-                buttons_dirty |= cancel_button.process_event(&ev);
-            }
-
-            if full_redraw || needs_redraw || buttons_dirty {
+            queued = window.poll_for_event()?;
+            if (full_redraw || needs_redraw || buttons_dirty) && queued.is_none() {
+                let needs_redraw = std::mem::take(&mut needs_redraw);
+                let buttons_dirty = std::mem::take(&mut buttons_dirty);
                 if full_redraw {
                     // Chrome + list + buttons, then a single full upload.
                     // Chrome and list are fully opaque, so a raw byte copy is correct and
@@ -1613,5 +1549,28 @@ fn draw_radio(
             inner_r,
             colors.input_border_focused,
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        backend::scripted::{key, script},
+        ui::{KEY_DOWN, KEY_RETURN},
+    };
+
+    #[test]
+    fn queued_keys_all_move_the_selection() {
+        script(vec![vec![key(KEY_DOWN), key(KEY_DOWN), key(KEY_RETURN)]]);
+        let mut builder = ListBuilder::new().column("Name");
+        for name in ["a", "b", "c"] {
+            builder = builder.row(vec![name.to_string()]);
+        }
+        let result = builder.show().unwrap();
+        let ListResult::Selected(values) = result else {
+            panic!("expected a selection, got {result:?}");
+        };
+        assert_eq!(values, ["b"]);
     }
 }

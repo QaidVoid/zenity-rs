@@ -414,6 +414,8 @@ impl ScaleBuilder {
             .timeout
             .map(|secs| Instant::now() + Duration::from_secs(secs as u64));
 
+        let mut queued = None;
+        let mut redraw_pending = false;
         loop {
             if let Some(deadline) = deadline
                 && Instant::now() >= deadline
@@ -421,7 +423,9 @@ impl ScaleBuilder {
                 return Ok(ScaleResult::Timeout);
             }
 
-            let event = if deadline.is_some() {
+            let event = if let Some(event) = queued.take() {
+                event
+            } else if deadline.is_some() {
                 match window.poll_for_event()? {
                     Some(e) => e,
                     None => {
@@ -565,27 +569,10 @@ impl ScaleBuilder {
             }
 
             // Batch process pending events
-            while let Some(ev) = window.poll_for_event()? {
-                match &ev {
-                    WindowEvent::CloseRequested => return Ok(ScaleResult::Closed),
-                    WindowEvent::CursorMove(pos) if dragging => {
-                        let new_value = x_to_value(pos.x as i32);
-                        if new_value != value {
-                            value = new_value;
-                            needs_redraw = true;
-                        }
-                    }
-                    WindowEvent::ButtonRelease(MouseButton::Left, _) if dragging => {
-                        dragging = false;
-                        needs_redraw = true;
-                    }
-                    _ => {}
-                }
-                needs_redraw |= ok_button.process_event(&ev);
-                needs_redraw |= cancel_button.process_event(&ev);
-            }
-
-            if needs_redraw {
+            queued = window.poll_for_event()?;
+            redraw_pending |= needs_redraw;
+            if redraw_pending && queued.is_none() {
+                redraw_pending = false;
                 draw(
                     &mut canvas,
                     colors,
@@ -635,6 +622,19 @@ fn ratio_to_value(min: i32, max: i32, step: i32, ratio: f32) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{
+        backend::scripted::{key, script},
+        ui::{KEY_RETURN, KEY_RIGHT},
+    };
+
+    #[test]
+    fn queued_keys_all_change_the_value() {
+        let mut batch = vec![key(KEY_RIGHT); 3];
+        batch.push(key(KEY_RETURN));
+        script(vec![batch]);
+        let result = ScaleBuilder::new().value(0).show().unwrap();
+        assert!(matches!(result, ScaleResult::Value(3)));
+    }
 
     #[test]
     fn ratio_to_value_endpoints() {
