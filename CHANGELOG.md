@@ -1,4 +1,22 @@
 
+## [0.3.4](https://github.com/QaidVoid/zenity-rs/compare/v0.3.3...v0.3.4) - 2026-12-22
+
+### Added
+
+- *(list)* Confirm a row on double-click ([#75](https://github.com/QaidVoid/zenity-rs/pull/75)) - ([6c63c29](https://github.com/QaidVoid/zenity-rs/commit/6c63c295eba07b0fb9116b4eccc08c88a2b6aa5d))
+- *(x11)* Honor --attach and --modal ([#77](https://github.com/QaidVoid/zenity-rs/pull/77)) - ([dcc114f](https://github.com/QaidVoid/zenity-rs/commit/dcc114f4480344310c0d347a6f7508d581f34bca))
+
+### Fixed
+
+- *(file-select)* Move rather than toggle with arrows in --multiple ([#76](https://github.com/QaidVoid/zenity-rs/pull/76)) - ([ebf8e83](https://github.com/QaidVoid/zenity-rs/commit/ebf8e8394a620e4078bc281a7738e16129865f5c))
+- *(file-select)* Open a typed folder name instead of saving to it ([#73](https://github.com/QaidVoid/zenity-rs/pull/73)) - ([0de00d3](https://github.com/QaidVoid/zenity-rs/commit/0de00d3cb1d61f40e58b7eb9299ce7d95548cc84))
+- *(file-select)* Ask before replacing an existing file on save ([#72](https://github.com/QaidVoid/zenity-rs/pull/72)) - ([c4ea6cb](https://github.com/QaidVoid/zenity-rs/commit/c4ea6cbf6542bdc3e218a3e70428d2784ce3b109))
+- *(file-select)* Pick the row under the pointer when clicking ([#69](https://github.com/QaidVoid/zenity-rs/pull/69)) - ([4326712](https://github.com/QaidVoid/zenity-rs/commit/4326712176f52ec07a2692c0aed7cb2a58a6e4b0))
+- *(file-select)* Open directories on double-click in multiple mode - ([2366043](https://github.com/QaidVoid/zenity-rs/commit/2366043d1ab490422ec46d03e16702673612fb77))
+- *(ui)* Track the hovered row after scrolling and month changes ([#71](https://github.com/QaidVoid/zenity-rs/pull/71)) - ([3413849](https://github.com/QaidVoid/zenity-rs/commit/3413849b21562dd94f1729e3a4f4b3014e04dc6b))
+- *(ui)* Handle every queued input event ([#70](https://github.com/QaidVoid/zenity-rs/pull/70)) - ([70e50e9](https://github.com/QaidVoid/zenity-rs/commit/70e50e97579cf23aea32c01fbfe43c1d474a68ee))
+- Honor --ok-label and --cancel-label in every dialog ([#74](https://github.com/QaidVoid/zenity-rs/pull/74)) - ([99da307](https://github.com/QaidVoid/zenity-rs/commit/99da3075bfe0fc650cbc246de551bd29e1e3b40e))
+
 ## [0.3.3](https://github.com/QaidVoid/zenity-rs/compare/v0.3.2...v0.3.3) - 2026-11-20
 
 ### Fixed
